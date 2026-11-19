@@ -44,6 +44,8 @@
 - Пересобрать справочник моделей после изменения data/regulations_full.csv:
   `python scripts/build_catalog.py` — создаёт app/data/catalog.json (выборка,
   в git) и data/catalog_full.json (все модели, не в git)
+- Демо-VIN для показа: `python scripts/seed_demo_vin.py`, затем на сайте
+  VIN XTA00000000000000
 - Запустить тесты: `python -m pytest`
 - Проверить код: `python -m ruff check .`
 - Проверить форматирование: `python -m ruff format --check .`
