@@ -8,8 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Car, User, msk_today
-from app.routers.pages import CurrentUser, DbSession, page_context, templates
+from app.models import Car, User
+from app.routers.pages import (
+    CurrentUser,
+    DbSession,
+    Today,
+    page_context,
+    render_index,
+    templates,
+)
 from app.services.cars import (
     FORM_FIELDS,
     catalog_mismatches,
@@ -17,6 +24,13 @@ from app.services.cars import (
     get_car,
     validate_car_form,
     values_from_car,
+)
+from app.services.mileage import (
+    car_rate,
+    estimate,
+    last_reading,
+    set_mileage,
+    validate_new_mileage,
 )
 from app.services.records import top_record
 from app.services.vin import (
@@ -156,6 +170,7 @@ def create_car(
     request: Request,
     session: DbSession,
     user: CurrentUser,
+    today: Today,
     by: FormField = "",
     vin: FormField = "",
     brand: FormField = "",
@@ -188,7 +203,9 @@ def create_car(
         return render_form(
             request, session, user, values, errors, mode, status_code=422
         )
-    car = Car(**data, owner_id=user.id, mileage_date=msk_today())
+    mileage = data.pop("mileage")
+    car = Car(**data, owner_id=user.id)
+    set_mileage(car, mileage, today, "car_added")
     session.add(car)
     try:
         session.commit()
@@ -287,6 +304,7 @@ def update_car(
     session: DbSession,
     user: CurrentUser,
     car: TargetCar,
+    today: Today,
     vin: FormField = "",
     brand: FormField = "",
     model: FormField = "",
@@ -312,8 +330,9 @@ def update_car(
         return render_edit_form(
             request, session, user, car, values, errors, status_code=422
         )
-    if data["mileage"] != car.mileage:
-        car.mileage_date = msk_today()
+    mileage = data.pop("mileage")
+    if mileage != car.mileage:
+        set_mileage(car, mileage, today, "manual")
     for name, value in data.items():
         setattr(car, name, value)
     session.commit()
@@ -327,3 +346,54 @@ def delete_car(session: DbSession, car: TargetCar) -> Response:
     session.commit()
     # HTMX выполнит переход сам: обычный редирект он отрисовал бы внутри страницы
     return Response(status_code=204, headers={"HX-Redirect": "/"})
+
+
+# --- Вопрос «У вас сейчас примерно N км?» на главной ---
+
+
+@router.post("/{car_id}/mileage/confirm")
+def confirm_mileage(session: DbSession, car: TargetCar, today: Today) -> Response:
+    """«Да»: оценка на сегодня становится показанием.
+
+    Оценку считаем заново, а не берём из формы. Оценки нет — ничего не меняем.
+    """
+    rate, _ = car_rate(car, today)
+    estimated = estimate(last_reading(car), rate, today)
+    if estimated is not None:
+        set_mileage(car, estimated, today, "confirmed")
+        session.commit()
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/{car_id}/mileage", response_class=HTMLResponse)
+def enter_mileage(
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+    car: TargetCar,
+    today: Today,
+    mileage: FormField = "",
+) -> Response:
+    """«Нет, сейчас …»: введённый пробег — показание. Ошибка — главная с ней."""
+    value, error = validate_new_mileage(mileage, car)
+    if error:
+        return render_index(
+            request,
+            session,
+            user,
+            today,
+            mileage_error=error,
+            mileage_value=mileage,
+            status_code=422,
+        )
+    set_mileage(car, value, today, "manual")
+    session.commit()
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/{car_id}/mileage/later")
+def mileage_later(session: DbSession, car: TargetCar, today: Today) -> Response:
+    """«Позже»: сегодня больше не спрашиваем."""
+    car.mileage_prompt_hidden_on = today
+    session.commit()
+    return RedirectResponse("/", status_code=303)

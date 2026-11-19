@@ -1,15 +1,25 @@
-{# Четыре плитки сводки: главная и расходы. Всё — из базы; «До замены масла» — после плана ТО. #}
+{# Четыре плитки сводки: главная и расходы. Всё — из базы. #}
 {% from "_icons.html" import icon %}
 <div class="stats">
     <div class="stat">
         <div class="stat-top">Текущий пробег{{ icon("mileage") }}</div>
+        {% if car and mileage_estimate is not none and reading and mileage_estimate != reading.mileage %}
+        <strong>≈ {{ mileage_estimate | km }}</strong>
+        <small>Примерно; последнее показание {{ reading.mileage | km }} на {{ reading.date | ru_date }}</small>
+        {% else %}
         <strong>{{ car.mileage | km if car else "—" }}</strong>
         <small>Обновите после поездки</small>
+        {% endif %}
     </div>
     <div class="stat">
         <div class="stat-top">До замены масла{{ icon("wrench") }}</div>
+        {% if oil and oil.km_left is not none %}
+        <strong>{{ oil.km_left | km if oil.km_left >= 0 else "Просрочено" }}</strong>
+        <small>{{ "По плану ТО" if oil.km_left >= 0 else "На " ~ ((-oil.km_left) | km) ~ " по плану ТО" }}</small>
+        {% else %}
         <strong>—</strong>
-        <small>Появится с планом ТО</small>
+        <small>Нет данных: отметьте замену масла в журнале</small>
+        {% endif %}
     </div>
     <div class="stat">
         <div class="stat-top">Расходы за месяц{{ icon("chart") }}</div>

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_plan.html" import status_pill, interval_text, last_text, due_lines %}
 
 {% block title %}План ТО — АвтоГид AI{% endblock %}
 
@@ -7,28 +8,51 @@
 <div class="page-heading">
     <div>
         <h1>План технического обслуживания</h1>
-        <p>Следите за пробегом и отмечайте выполненные работы</p>
+        <p>Сроки работ по регламенту модели и вашему журналу</p>
     </div>
 </div>
 
-{% include "_demo_note.html" %}
+{% if not car %}
+<section class="card empty">
+    <h2>Добавьте машину</h2>
+    <p>План ТО строится по регламенту модели из справочника.</p>
+    <a class="primary" href="/cars/new">{{ icon("car") }}Добавить машину</a>
+</section>
+{% else %}
+<div class="callout">{{ icon("book") }}Регламент ориентировочный, сверяйтесь с сервисной книжкой.</div>
 
-<div class="callout">{{ icon("book") }}План демонстрационный. Интервалы и перечень работ уточняйте по руководству конкретного автомобиля.</div>
+{% if plan.is_default %}
+<div class="callout">{{ icon("shield") }}Модели нет в справочнике — показан общий регламент. Интервалы вашей машины могут отличаться.</div>
+{% endif %}
+
+{% if plan.no_rate %}
+<div class="callout">{{ icon("mileage") }}Сроки показаны только по пробегу. Укажите в анкете, сколько вы проезжаете, — посчитаем примерные даты. <a href="/cars/{{ car.id }}/survey/edit">Заполнить анкету</a></div>
+{% endif %}
+
+{% if plan.survey_last_service %}
+{% set last = plan.survey_last_service %}
+<div class="callout">{{ icon("history") }}<span>По анкете последнее ТО было{% if last.date %} {{ last.date | ru_date }}{% endif %}{% if last.mileage is not none %} на {{ last.mileage | km }}{% endif %}. Отметьте, что тогда делали, — план станет точнее. <a class="secondary" href="{{ last.url }}">Добавить в журнал</a></span></div>
+{% endif %}
+
+{% if plan.untagged_records %}
+<div class="callout">{{ icon("wrench") }}<span>Отметьте в записях журнала, какие работы сделаны, — план станет точнее. <a href="/history">Открыть журнал</a></span></div>
+{% endif %}
 
 <div class="maintenance-grid">
-    {% for job in jobs %}
+    {% for work in plan.works %}
     <article class="feature-card">
         <div class="service-top">
-            <span class="feature-icon">{{ icon(job.icon) }}</span>
-            <span class="status-pill{% if job.soon %} warn{% endif %}">{{ "По пробегу" if job.target else "По необходимости" }}</span>
+            <span class="feature-icon">{{ icon("wrench") }}</span>
+            {{ status_pill(work) }}
         </div>
-        <h3>{{ job.title }}</h3>
-        <p>{{ job.text }}</p>
+        <h3>{{ work.title }}</h3>
+        <p>{{ interval_text(work) }}{% if work.last %}<br>{{ last_text(work) }}{% endif %}</p>
         <div class="service-due">
-            {{ job.due }}
-            <small>{{ "Плановый пробег: " ~ (job.target | km) if job.target else "Точная дата не назначена" }}</small>
+            {{ due_lines(work) }}
         </div>
+        <a class="text-btn" href="{{ work.mark_done_url }}">{{ icon("check") }}Отметить выполненным</a>
     </article>
     {% endfor %}
 </div>
+{% endif %}
 {% endblock %}

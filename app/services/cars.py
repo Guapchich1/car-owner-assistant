@@ -120,6 +120,14 @@ def _whole_number(value: str) -> int | None:
     return int(value) if re.fullmatch(r"\d{1,9}", value) else None
 
 
+def below_record_error(record: ServiceRecord) -> str:
+    """Пробег машины меньше, чем в записи журнала с наибольшим пробегом."""
+    return (
+        f"В записи от {record.date:%d.%m.%Y} пробег "
+        f"{format_km(record.mileage)} — пробег машины не может быть меньше"
+    )
+
+
 def validate_car_form(
     values: dict[str, str], top_record: ServiceRecord | None = None
 ) -> tuple[dict, dict[str, str]]:
@@ -159,10 +167,7 @@ def validate_car_form(
     if mileage is None or mileage > MAX_MILEAGE:
         errors["mileage"] = "Пробег — целое число от 0 до 2 000 000 км"
     elif top_record and mileage < top_record.mileage:
-        errors["mileage"] = (
-            f"В записи от {top_record.date:%d.%m.%Y} пробег "
-            f"{format_km(top_record.mileage)} — пробег машины не может быть меньше"
-        )
+        errors["mileage"] = below_record_error(top_record)
 
     gearbox = values.get("gearbox", "")
     if gearbox not in GEARBOXES:

@@ -1,10 +1,8 @@
 """Страницы приложения по прототипу docs/design/prototype/.
 
-Машина, журнал работ и расходы — из базы. План ТО пока показывает
-пример из app/data/demo.json.
+Машина, журнал работ, расходы, план ТО и оценка пробега — из базы.
 """
 
-import json
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -15,8 +13,16 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.models import GEARBOXES, RECORD_SOURCES, User
+from app.models import GEARBOXES, RECORD_SOURCES, User, msk_today
 from app.services.cars import NBSP, format_km, format_number, get_car, to_msk
+from app.services.maintenance import (
+    STATUSES,
+    build_plan,
+    next_service,
+    oil_work,
+    upcoming,
+)
+from app.services.mileage import car_rate, estimate, last_reading, needs_prompt
 from app.services.records import (
     car_records,
     offers_mileage_update,
@@ -41,6 +47,14 @@ templates = Jinja2Templates(directory=APP_DIR / "templates")
 
 # Сессия базы для обработчика: открывается на время запроса
 DbSession = Annotated[Session, Depends(get_session)]
+
+
+def get_today() -> date:
+    """Сегодняшняя дата по Москве. В тестах подменяется (dependency_overrides)."""
+    return msk_today()
+
+
+Today = Annotated[date, Depends(get_today)]
 
 CSRF_HEADER = "X-CSRF-Token"
 CSRF_FIELD = "csrf_token"
@@ -120,109 +134,59 @@ templates.env.globals["gearboxes"] = GEARBOXES
 templates.env.globals["record_sources"] = RECORD_SOURCES
 templates.env.globals["work_types"] = WORK_TYPES
 templates.env.globals["static_version"] = static_version
+templates.env.globals["plan_statuses"] = STATUSES
 
 
-def load_demo() -> dict:
-    """Пример машины и журнала работ для плана ТО."""
-    with open(APP_DIR / "data" / "demo.json", encoding="utf-8") as file:
-        return json.load(file)
-
-
-def sorted_records(records: list[dict]) -> list[dict]:
-    """Записи журнала от новых к старым."""
-    return sorted(records, key=lambda r: (r["date"], r["mileage"]), reverse=True)
-
-
-def oil_due(vehicle: dict, records: list[dict]) -> int:
-    """Пробег следующей замены масла: от последней замены плюс интервал."""
-    oil = [r["mileage"] for r in records if r["type"] == "oil"]
-    return (max(oil) if oil else 0) + vehicle["oil_interval"]
-
-
-def due_text(target: int, mileage: int) -> str:
-    left = target - mileage
-    if left > 0:
-        return f"Через {format_km(left)}"
-    if left == 0:
-        return "Пора выполнить ТО"
-    return f"Просрочено на {format_km(-left)}"
-
-
-def maintenance_jobs(vehicle: dict, records: list[dict]) -> list[dict]:
-    """Работы плана ТО. Кроме масла — демонстрационные сроки."""
-    mileage = vehicle["mileage"]
-    jobs = [
-        (
-            "Масло и масляный фильтр",
-            oil_due(vehicle, records),
-            "wrench",
-            f"Интервал {format_km(vehicle['oil_interval'])}. Можно настроить по регламенту.",
-        ),
-        (
-            "Воздушный и салонный фильтры",
-            90000,
-            "parts",
-            "Пример планового пробега. Состояние зависит от условий эксплуатации.",
-        ),
-        (
-            "Проверка тормозов",
-            90000,
-            "wheel",
-            "Проверка износа колодок, дисков и состояния тормозной жидкости.",
-        ),
-        (
-            "Шины и давление",
-            None,
-            "wheel",
-            "Сезонная проверка состояния, давления и равномерности износа.",
-        ),
-        (
-            "Аккумулятор",
-            None,
-            "bolt",
-            "Диагностика перед холодным сезоном или при затруднённом запуске.",
-        ),
-        (
-            "Диагностика электроники",
-            None,
-            "engine",
-            "При ошибках на панели или изменениях в поведении автомобиля.",
-        ),
-    ]
-    return [
-        {
-            "title": title,
-            "target": target,
-            "icon": icon,
-            "text": text,
-            "due": due_text(target, mileage) if target else "Проверьте по сезону",
-            "soon": bool(target) and target - mileage < 2000,
-        }
-        for title, target, icon, text in jobs
-    ]
-
-
-def page_context(active_nav: str, session: Session, user: User) -> dict:
-    """Общие данные для всех страниц: пользователь, его машина, журнал и сводка."""
+def page_context(
+    active_nav: str, session: Session, user: User, today: date | None = None
+) -> dict:
+    """Общие данные для всех страниц: пользователь, его машина, журнал, сводка,
+    оценка пробега и план ТО (ближайшая работа — в боковой панели)."""
+    today = today or get_today()
     car = get_car(session, user)
     records = car_records(car)
-    return {
+    context = {
         "active_nav": active_nav,
         "user": user,
         "car": car,
         "records": records,
         "spent_total": spent_total(records),
         "spent_month": spent_month(records),
+        "today": today,
+        "plan": None,
+        "next_work": None,
+        "reading": None,
+        "rate_source": None,
+        "mileage_estimate": None,
     }
+    if car is not None:
+        rate, rate_source = car_rate(car, today)
+        reading = last_reading(car)
+        plan = build_plan(car, records, rate, today)
+        context.update(
+            plan=plan,
+            next_work=next_service(plan),
+            reading=reading,
+            rate_source=rate_source,
+            mileage_estimate=estimate(reading, rate, today),
+        )
+    return context
 
 
-@router.get("/", response_class=HTMLResponse)
-def index(
-    request: Request, session: DbSession, user: CurrentUser, saved: int = 0
+def render_index(
+    request: Request,
+    session: Session,
+    user: User,
+    today: date,
+    saved: bool = False,
+    mileage_error: str = "",
+    mileage_value: str = "",
+    status_code: int = 200,
 ) -> HTMLResponse:
-    """Главная: сводка по машине; без машины — приглашение её добавить."""
-    context = page_context("car", session, user)
-    context["saved"] = bool(saved)
+    """Главная. mileage_error — ошибка ответа «Нет, сейчас …» на вопрос о пробеге:
+    вопрос показываем снова, с введённым значением."""
+    context = page_context("car", session, user, today)
+    context["saved"] = saved
     records = context["records"]
     recent = list(reversed(records[:8]))
     top = max((r.amount for r in recent), default=1) or 1
@@ -233,7 +197,29 @@ def index(
     context["car_warnings"] = (
         car_mismatch_warnings(car.survey, car) if saved and car and car.survey else []
     )
-    return templates.TemplateResponse(request, "index.html", context)
+    plan = context["plan"]
+    context["upcoming_works"] = upcoming(plan) if plan else []
+    context["oil"] = oil_work(plan) if plan else None
+    context["mileage_prompt"] = bool(
+        car and (mileage_error or needs_prompt(car, context["mileage_estimate"], today))
+    )
+    context["mileage_error"] = mileage_error
+    context["mileage_value"] = mileage_value
+    return templates.TemplateResponse(
+        request, "index.html", context, status_code=status_code
+    )
+
+
+@router.get("/", response_class=HTMLResponse)
+def index(
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+    today: Today,
+    saved: int = 0,
+) -> HTMLResponse:
+    """Главная: сводка по машине; без машины — приглашение её добавить."""
+    return render_index(request, session, user, today, saved=bool(saved))
 
 
 @router.get("/history", response_class=HTMLResponse)
@@ -279,19 +265,19 @@ def history(
 
 @router.get("/maintenance", response_class=HTMLResponse)
 def maintenance(
-    request: Request, session: DbSession, user: CurrentUser
+    request: Request, session: DbSession, user: CurrentUser, today: Today
 ) -> HTMLResponse:
-    """План ТО — пока по примеру из demo.json, не по журналу из базы."""
-    context = page_context("maintenance", session, user)
-    demo = load_demo()
-    context["jobs"] = maintenance_jobs(demo["vehicle"], sorted_records(demo["records"]))
+    """План ТО по регламенту машины и журналу (app/services/maintenance.py)."""
+    context = page_context("maintenance", session, user, today)
     return templates.TemplateResponse(request, "maintenance.html", context)
 
 
 @router.get("/expenses", response_class=HTMLResponse)
-def expenses(request: Request, session: DbSession, user: CurrentUser) -> HTMLResponse:
+def expenses(
+    request: Request, session: DbSession, user: CurrentUser, today: Today
+) -> HTMLResponse:
     """Расходы по категориям работ."""
-    context = page_context("expenses", session, user)
+    context = page_context("expenses", session, user, today)
     groups = [
         {"title": WORK_TYPES[key], "amount": amount}
         for key, amount in spent_by_category(context["records"]).items()

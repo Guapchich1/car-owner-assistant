@@ -1,4 +1,5 @@
-"""Таблицы базы данных: пользователи, машины, журнал работ, анкета и VIN."""
+"""Таблицы базы данных: пользователи, машины, журнал работ, показания пробега,
+анкета и VIN."""
 
 from datetime import date, datetime, timedelta, timezone
 
@@ -39,6 +40,10 @@ RECORD_SOURCES = {
     "manual": "Добавлено вручную",
     "apipoint": "Из истории apipoint",
 }
+
+# Откуда показание пробега: машину добавили, пользователь подтвердил оценку,
+# ввёл пробег сам (в том числе при правке машины), пробег взят из записи журнала
+MILEAGE_SOURCES = ("car_added", "confirmed", "manual", "journal")
 
 # Коробки передач: код в базе → название в интерфейсе
 GEARBOXES = {
@@ -237,6 +242,8 @@ class Car(Base):
     mileage: Mapped[int] = mapped_column(Integer)  # текущий пробег, км
     # Дата, на которую указан пробег (по Москве); меняется вместе с пробегом
     mileage_date: Mapped[date] = mapped_column(Date, default=msk_today)
+    # День, когда на вопрос о пробеге ответили «Позже»: в этот день не спрашиваем
+    mileage_prompt_hidden_on: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.current_timestamp()
     )
@@ -248,6 +255,11 @@ class Car(Base):
     )
     survey: Mapped["CarSurvey | None"] = relationship(
         back_populates="car", cascade="all, delete-orphan"
+    )
+    readings: Mapped[list["MileageReading"]] = relationship(
+        back_populates="car",
+        cascade="all, delete-orphan",
+        order_by="[MileageReading.date, MileageReading.id]",
     )
 
 
@@ -280,8 +292,35 @@ class ServiceRecord(Base):
     source: Mapped[str] = mapped_column(
         String(20), default="manual", server_default="manual"
     )
+    # Работы регламента, сделанные в этой записи: коды из справочника.
+    # Только по ним план ТО узнаёт, когда работу делали; категория — для расходов
+    works: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
 
     car: Mapped[Car] = relationship(back_populates="records")
+
+
+class MileageReading(Base):
+    """Показание пробега: по ним считаем средний пробег в день и оценку на сегодня."""
+
+    __tablename__ = "mileage_readings"
+    __table_args__ = (
+        CheckConstraint(
+            _one_of("source", MILEAGE_SOURCES), name="ck_mileage_readings_source"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    car_id: Mapped[int] = mapped_column(
+        ForeignKey("cars.id", ondelete="CASCADE"), index=True
+    )
+    date: Mapped[date] = mapped_column(Date)  # дата показания по Москве
+    mileage: Mapped[int] = mapped_column(Integer)  # км
+    source: Mapped[str] = mapped_column(String(20))  # код из MILEAGE_SOURCES
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.current_timestamp()
+    )
+
+    car: Mapped[Car] = relationship(back_populates="readings")
 
 
 class CarSurvey(Base):

@@ -861,6 +861,47 @@ input:target {
     color: #a77724;
 }
 
+/* Статусы работ плана ТО */
+.status-pill.status-soon {
+    background: #fff1d9;
+    color: #a77724;
+}
+
+.status-pill.status-overdue {
+    background: #fde4e1;
+    color: #b0453a;
+}
+
+.status-pill.status-no_data {
+    background: #eef0f2;
+    color: #66707a;
+}
+
+.service-due span,
+.service-due small {
+    display: block;
+}
+
+/* Вопрос о пробеге на главной */
+.mileage-prompt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.mileage-prompt form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+}
+
+.mileage-prompt input {
+    width: 140px;
+}
+
 .aside-link {
     display: flex;
     justify-content: space-between;
