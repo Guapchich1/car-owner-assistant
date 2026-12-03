@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_plan.html" import status_pill, due_short %}
 
 {% block title %}Сервисная книжка — АвтоГид AI{% endblock %}
 
@@ -33,6 +34,10 @@
 <div class="callout" role="status">{{ icon("check") }}Изменения сохранены.</div>
 {% endif %}
 
+{% if mileage_prompt %}
+{% include "_mileage_prompt.html" %}
+{% endif %}
+
 {% include "_stats.html" %}
 
 <div class="home-grid">
@@ -60,7 +65,11 @@
             <div class="event future">
                 <span class="event-dot">{{ icon("wrench") }}</span>
                 <h3>Следующее ТО</h3>
-                <p>План ТО появится позже. <a href="/maintenance">Пример плана</a></p>
+                {% if next_work %}
+                <p>{{ next_work.title }} — {{ due_short(next_work) }}. <a href="/maintenance">План ТО</a></p>
+                {% else %}
+                <p>Нет данных: отметьте работы в журнале. <a href="/maintenance">План ТО</a></p>
+                {% endif %}
             </div>
         </div>
     </section>
@@ -72,7 +81,11 @@
                 <span class="banner-icon">{{ icon("wrench") }}</span>
                 <div>
                     <small>Ближайшее ТО</small>
-                    <strong>План ТО появится позже</strong>
+                    {% if next_work %}
+                    <strong>{{ next_work.title }} — {{ due_short(next_work) }}</strong>
+                    {% else %}
+                    <strong>Нет данных — отметьте работы в журнале</strong>
+                    {% endif %}
                 </div>
             </div>
         </section>
@@ -88,8 +101,12 @@
             </section>
             <section class="card mini-card">
                 <h3>Ближайшие работы</h3>
-                <p class="subtext">План ТО по регламенту модели появится позже.</p>
-                <a class="aside-link" href="/maintenance">Пример плана ТО {{ icon("right") }}</a>
+                {% for work in upcoming_works %}
+                <div class="health"><span>{{ work.title }}<br><small class="subtext">{{ due_short(work) }}</small></span>{{ status_pill(work) }}</div>
+                {% else %}
+                <p class="subtext">Нет данных: отметьте в журнале, какие работы сделаны.</p>
+                {% endfor %}
+                <a class="aside-link" href="/maintenance">Весь план ТО {{ icon("right") }}</a>
             </section>
         </div>
     </div>

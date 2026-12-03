@@ -1,0 +1,25 @@
+{# Вопрос «У вас сейчас примерно N км?»: неделя без нового показания пробега. #}
+{% from "_icons.html" import icon %}
+<section class="callout mileage-prompt" role="status">
+    {{ icon("mileage") }}
+    {% if mileage_estimate is not none %}
+    <strong>У вас сейчас примерно {{ mileage_estimate | km }}?</strong>
+    <form method="post" action="/cars/{{ car.id }}/mileage/confirm">
+        {% include "_csrf_field.html" %}
+        <button class="primary" type="submit">Да</button>
+    </form>
+    {% else %}
+    <strong>Сколько у вас сейчас на одометре?</strong>
+    {% endif %}
+    <form method="post" action="/cars/{{ car.id }}/mileage">
+        {% include "_csrf_field.html" %}
+        <label for="current-mileage">Нет, сейчас</label>
+        <input id="current-mileage" name="mileage" type="number" inputmode="numeric" min="0" max="2000000" step="1" required value="{{ mileage_value }}">
+        <button class="secondary" type="submit">Сохранить</button>
+    </form>
+    <form method="post" action="/cars/{{ car.id }}/mileage/later">
+        {% include "_csrf_field.html" %}
+        <button class="text-btn" type="submit">Позже</button>
+    </form>
+    {% if mileage_error %}<div class="form-error" id="mileage-error" role="alert">{{ mileage_error }}</div>{% endif %}
+</section>

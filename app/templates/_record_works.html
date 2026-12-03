@@ -1,0 +1,12 @@
+{# Галочки «Что сделано по регламенту». HTMX заменяет блок целиком при вводе названия работы. #}
+<div class="form-field full" id="record-works">
+    <span class="check-title">Что сделано по регламенту</span>
+    <input type="hidden" id="works-touched" name="works_touched" value="{{ '1' if works_touched else '' }}">
+    <div class="check-options">
+        {% for code, title in work_options %}
+        <label class="check-option"><input type="checkbox" name="works" value="{{ code }}"{% if code in works_checked %} checked{% endif %} onchange="document.getElementById('works-touched').value = '1'">{{ title }}</label>
+        {% endfor %}
+    </div>
+    <small class="subtext">Необязательно. По отмеченным работам строится план ТО. Галочки подсказываем по названию — проверьте их.</small>
+    {% if errors and errors.works %}<div class="form-error" id="works-error">{{ errors.works }}</div>{% endif %}
+</div>

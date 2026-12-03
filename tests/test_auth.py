@@ -37,6 +37,10 @@ CAR_URLS = [
     ("POST", "/cars/{car_id}/survey/clear"),
     ("GET", "/cars/{car_id}/records/new"),
     ("POST", "/cars/{car_id}/records/new"),
+    ("GET", "/cars/{car_id}/records/works"),
+    ("POST", "/cars/{car_id}/mileage"),
+    ("POST", "/cars/{car_id}/mileage/confirm"),
+    ("POST", "/cars/{car_id}/mileage/later"),
 ]
 # Все адреса с номером записи журнала — так же, как CAR_URLS
 RECORD_URLS = [

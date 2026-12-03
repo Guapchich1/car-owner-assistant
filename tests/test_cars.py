@@ -78,7 +78,7 @@ def test_index_with_car_shows_card_from_db(client, car):
 
 @pytest.mark.parametrize("url", ["/", "/history", "/expenses"])
 def test_journal_pages_not_marked_as_example(client, car, url):
-    """Главная, журнал и расходы — из базы, без пометки «пример» и без demo.json."""
+    """Главная, журнал и расходы — из базы, без пометки «пример» без демо-данных."""
     html = client.get(url).text
 
     assert "Пример — заработает" not in html
@@ -87,27 +87,19 @@ def test_journal_pages_not_marked_as_example(client, car, url):
     assert "Lada Granta" in html
 
 
-def test_maintenance_marked_as_example(client, car):
-    """План ТО пока остаётся примером и помечен."""
-    html = client.get("/maintenance").text
-
-    assert "Пример — заработает после задачи 4.1" in html
-    assert "Lada Granta" in html
-
-
 @pytest.mark.parametrize(
     "url", ["/", "/history", "/maintenance", "/expenses", "/assistant"]
 )
 def test_sidebar_watch_block_and_footer(client, car, url):
-    """Блок «На контроле» — заглушка без статуса из примера, подвал говорит правду."""
+    """Блок «На контроле» без отмеченных работ — «нет данных», подвал говорит правду."""
     html = client.get(url).text
 
     watch = html.split("На контроле", 1)[1].split("</section>", 1)[0]
-    assert "План ТО по регламенту модели появится позже" in watch
+    assert "Нет данных о выполненных работах" in watch
     assert "status-pill" not in watch
     footer = html.split('<footer class="footer">', 1)[1]
-    assert "Машина и журнал работ хранятся в базе данных" in footer
-    assert "план ТО — пока пример" in footer
+    assert "план ТО — по вашим данным" in footer
+    assert "пример" not in footer
 
 
 def test_moscow_time():

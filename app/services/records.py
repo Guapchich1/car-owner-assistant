@@ -1,6 +1,7 @@
 """Журнал работ: проверка формы записи, пробег машины и сводка расходов."""
 
 import re
+from collections.abc import Iterable
 from datetime import date
 
 from sqlalchemy import select
@@ -14,8 +15,9 @@ MAX_TITLE = 200
 MAX_SERVICE = 200
 MAX_NOTE = 2000
 
-# Поля формы записи: добавление и изменение
+# Поля формы записи: добавление и изменение. Кроме них — список галочек works
 FORM_FIELDS = ("date", "mileage", "category", "title", "amount", "service", "note")
+WORKS_ERROR = "Выберите работы из списка"
 
 
 def ru_date(value: date) -> str:
@@ -55,6 +57,7 @@ def values_from_record(record: ServiceRecord) -> dict[str, str]:
         "amount": str(record.amount),
         "service": record.service or "",
         "note": record.note or "",
+        "works": list(record.works or []),
     }
 
 
@@ -137,11 +140,14 @@ def validate_record_form(
     car: Car,
     record: ServiceRecord | None = None,
     today: date | None = None,
+    allowed_works: Iterable[str] = (),
 ) -> tuple[dict, dict[str, str]]:
     """Проверяет форму записи журнала.
 
-    record — изменяемая запись (при добавлении None). Возвращает данные
-    для ServiceRecord и ошибки по полям; если ошибок нет, словарь пустой.
+    record — изменяемая запись (при добавлении None). values["works"] — отмеченные
+    работы регламента; допустимы только коды из allowed_works, сохраняются в их
+    порядке. Возвращает данные для ServiceRecord и ошибки по полям; если ошибок
+    нет, словарь пустой.
     """
     today = today or msk_today()
     errors: dict[str, str] = {}
@@ -181,9 +187,16 @@ def validate_record_form(
         values, "note", MAX_NOTE, f"Примечание — не длиннее {MAX_NOTE} символов", errors
     )
 
+    allowed = list(allowed_works)
+    chosen = values.get("works") or []
+    if any(code not in allowed for code in chosen):
+        errors["works"] = WORKS_ERROR
+    works = [code for code in allowed if code in chosen] or None
+
     if errors:
         return {}, errors
     data = {
+        "works": works,
         "date": work_date,
         "mileage": mileage,
         "category": category,

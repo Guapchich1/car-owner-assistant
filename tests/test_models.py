@@ -442,6 +442,64 @@ def test_migration_0006_vin_tables_and_not_unique_vin(db_url):
     engine.dispose()
 
 
+def test_migration_0007_mileage_readings_and_works(db_url):
+    """Каждой машине — показание из текущего пробега на дату пробега; works и
+    «Позже» добавлены, downgrade убирает их, не трогая данные."""
+    config = Config(ROOT / "alembic.ini")
+    config.set_main_option("sqlalchemy.url", db_url)
+    engine = create_engine(db_url)
+
+    command.upgrade(config, "0006")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO cars (make, model, year, mileage, mileage_date, "
+                "created_at) VALUES ('Lada', 'Granta', 2020, 84500, '2026-11-05', "
+                "'2026-10-25 22:30:00')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO service_records "
+                "(car_id, date, mileage, category, title, amount) "
+                "VALUES (1, '2026-01-01', 1000, 'oil', 'Масло', 1000)"
+            )
+        )
+
+    command.upgrade(config, "0007")
+
+    with engine.connect() as connection:
+        readings = connection.execute(
+            text("SELECT car_id, date, mileage, source FROM mileage_readings")
+        ).all()
+        works = connection.execute(text("SELECT works FROM service_records")).scalar()
+        hidden = connection.execute(
+            text("SELECT mileage_prompt_hidden_on FROM cars")
+        ).scalar()
+    assert readings == [(1, "2026-11-05", 84500, "car_added")]
+    assert (works, hidden) == (None, None)
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(text("UPDATE mileage_readings SET source = 'excel'"))
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(text("UPDATE cars SET gearbox = 'DSG'"))
+
+    command.downgrade(config, "0006")
+    assert "mileage_readings" not in inspect(engine).get_table_names()
+    assert "works" not in {
+        c["name"] for c in inspect(engine).get_columns("service_records")
+    }
+    assert "mileage_prompt_hidden_on" not in {
+        c["name"] for c in inspect(engine).get_columns("cars")
+    }
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM cars")).scalar() == 1
+        assert (
+            connection.execute(text("SELECT count(*) FROM service_records")).scalar()
+            == 1
+        )
+    engine.dispose()
+
+
 def test_migrated_schema_matches_models(db_url):
     """После миграций модели и база совпадают: новой миграции не требуется."""
     config = Config(ROOT / "alembic.ini")
@@ -467,6 +525,7 @@ def test_migrations_create_tables(db_url):
         "user_sessions",
         "vin_decodes",
         "vin_requests",
+        "mileage_readings",
     } <= tables
     columns = {c["name"] for c in inspect(engine).get_columns("cars")}
     assert {"generation", "gearbox", "owner_id"} <= columns

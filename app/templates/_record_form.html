@@ -33,9 +33,10 @@
         </div>
         <div class="form-field full">
             <label for="title">Название работы</label>
-            <input id="title" name="title" maxlength="{{ max_title }}" required placeholder="Например: замена масла и масляного фильтра" value="{{ values.title }}">
+            <input id="title" name="title" maxlength="{{ max_title }}" required placeholder="Например: замена масла и масляного фильтра" value="{{ values.title }}" hx-get="{{ works_url }}" hx-trigger="input changed delay:500ms" hx-target="#record-works" hx-swap="outerHTML" hx-include="#record-works">
             {% if errors.title %}<div class="form-error" id="title-error">{{ errors.title }}</div>{% endif %}
         </div>
+        {% include "_record_works.html" %}
         <div class="form-field full">
             <label for="service">Где выполнено</label>
             <input id="service" name="service" maxlength="{{ max_service }}" placeholder="Сервис, мастер или «сам»" value="{{ values.service }}">

@@ -3,7 +3,7 @@ import os
 import pytest
 
 from app.routers import pages
-from app.routers.pages import due_text, format_km, format_money, oil_due, static_version
+from app.routers.pages import format_km, format_money, static_version
 
 # Страница, заголовок и пункт меню, который на ней подсвечен
 PAGES = [
@@ -79,13 +79,17 @@ def test_static_version_changes(tmp_path, monkeypatch):
 
 
 def test_index_dashboard(client, car):
-    """Главная с машиной: сводка, история, заглушка ТО и карточка помощника."""
+    """Главная с машиной: сводка, история, ближайшее ТО и карточка помощника.
+
+    Журнал пуст — о ближайшем ТО данных нет, ничего не «просрочено».
+    """
     html = client.get("/").text
 
     assert 'class="stats"' in html
     assert 'class="timeline"' in html
     assert "Ближайшее ТО" in html
-    assert "План ТО появится позже" in html
+    assert "Нет данных — отметьте работы в журнале" in html
+    assert "Просрочено" not in html
     assert "Записей пока нет" in html
     assert 'action="/assistant"' in html
 
@@ -104,7 +108,7 @@ def test_index_mileage_from_db(client, session, car):
     stats = stats_block(html)
 
     assert format_km(85000) in stats
-    assert "Появится с планом ТО" in stats
+    assert "Нет данных: отметьте замену масла в журнале" in stats
     assert f"<h3>{format_km(85000)}<time>Сейчас</time></h3>" in html
 
 
@@ -127,55 +131,13 @@ def test_expenses_mileage_from_db(client, session, car):
     assert format_km(84500) not in stats
 
 
-def test_maintenance_plan(client):
-    """План ТО: замена масла считается от последней замены и интервала."""
-    html = client.get("/maintenance").text
-
-    assert html.count('class="feature-card"') == 6
-    assert "Плановый пробег: 86 000 км" in html
-
-
-def test_maintenance_ignores_db_mileage(client, session, car):
-    """План ТО считается по пробегу из примера и не зависит от пробега машины в базе."""
-
-    def plan() -> str:
-        # Только основной блок: в карточке машины слева пробег из базы — так и должно быть
-        html = client.get("/maintenance").text
-        return html.split('<main class="workspace">', 1)[1].split("</main>", 1)[0]
-
-    before = plan()
-    car.mileage = 87000  # от этого пробега масло (86 000 км) было бы просрочено
-    session.commit()
-
-    after = plan()
-
-    assert after == before
-    assert f"Через {format_km(1500)}" in after
-    assert "Просрочено" not in after
-
-
 def test_assistant_shows_question(client):
     """Помощник показывает вопрос и честно говорит, что модель не подключена."""
     html = client.get("/assistant", params={"q": "<b>Что проверить?</b>"}).text
 
     assert "Ваш вопрос: &lt;b&gt;Что проверить?&lt;/b&gt;" in html
-    assert "ещё не подключён" in html
-
-
-def test_oil_due_and_text():
-    """Расчёт следующей замены масла и подпись срока."""
-    vehicle = {"mileage": 84500, "oil_interval": 15000}
-    records = [
-        {"type": "oil", "mileage": 10000},
-        {"type": "oil", "mileage": 71000},
-        {"type": "brakes", "mileage": 82000},
-    ]
-
-    assert oil_due(vehicle, records) == 86000
-    assert oil_due(vehicle, []) == 15000
-    assert due_text(86000, 84500) == "Через 1 500 км"
-    assert due_text(86000, 86000) == "Пора выполнить ТО"
-    assert due_text(86000, 87000) == "Просрочено на 1 000 км"
+    assert "ИИ-помощник пока не подключён" in html
+    assert 'name="q"' in html
 
 
 def test_formatting():

@@ -1,0 +1,50 @@
+{# Подписи работы плана ТО: статус, когда делали и срок. Работа — из app/services/maintenance.py. #}
+
+{% macro status_pill(work) %}
+<span class="status-pill status-{{ work.status }}">{{ plan_statuses[work.status] }}</span>
+{%- endmacro %}
+
+{% macro interval_text(work) -%}
+{%- set parts = [] -%}
+{%- if work.interval_km %}{% set _ = parts.append("каждые " ~ (work.interval_km | km)) %}{% endif -%}
+{%- if work.interval_months %}{% set _ = parts.append(work.interval_months ~ " мес.") %}{% endif -%}
+{{ parts | join(" или ") | capitalize if parts else "Интервал не указан" }}
+{%- endmacro %}
+
+{% macro last_text(work) -%}
+{%- if work.last -%}
+Делали {{ work.last.date | ru_date }} на {{ work.last.mileage | km }}
+{%- else -%}
+Нет данных, рекомендуем проверить
+{%- endif -%}
+{%- endmacro %}
+
+{% macro due_lines(work) %}
+{% if work.status == "no_data" %}
+<span>Нет данных, рекомендуем проверить</span>
+{% else %}
+{% if work.due_km is not none %}
+{% if work.km_left > 0 %}
+<span>Через {{ work.km_left | km }} — на {{ work.due_km | km }}</span>
+{% elif work.km_left == 0 %}
+<span>Срок по пробегу — сейчас, на {{ work.due_km | km }}</span>
+{% else %}
+<span>Просрочено на {{ (-work.km_left) | km }} — срок был на {{ work.due_km | km }}</span>
+{% endif %}
+{% endif %}
+{% if work.due_date_time %}<small>По времени — до {{ work.due_date_time | ru_date }}</small>{% endif %}
+{% if work.date_by_km %}<small>По пробегу — примерно {{ work.date_by_km | ru_date }}</small>{% endif %}
+{% endif %}
+{%- endmacro %}
+
+{# Короткий срок одной строкой: для главной и боковой панели. #}
+{% macro due_short(work) -%}
+{%- if work.due_km is not none and work.km_left < 0 -%}
+просрочено на {{ (-work.km_left) | km }}
+{%- elif work.due_km is not none -%}
+через {{ work.km_left | km }}
+{%- elif work.due_date_time -%}
+до {{ work.due_date_time | ru_date }}
+{%- endif -%}
+{%- if work.due_date and work.due_km is not none %}, ≈ {{ work.due_date | ru_date }}{% endif -%}
+{%- endmacro %}
