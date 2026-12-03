@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ MAX_AMOUNT = 100_000_000
 MAX_TITLE = 200
 MAX_SERVICE = 200
 MAX_NOTE = 2000
+MAX_WORK_ITEMS = 20
 
 # Поля формы записи: добавление и изменение. Кроме них — список галочек works
 FORM_FIELDS = ("date", "mileage", "category", "title", "amount", "service", "note")
@@ -49,12 +51,15 @@ def top_record(car: Car) -> ServiceRecord | None:
 
 def values_from_record(record: ServiceRecord) -> dict[str, str]:
     """Значения формы из сохранённой записи."""
+    amount = record.amount
+    if amount is not None and amount == int(amount):
+        amount = int(amount)
     return {
         "date": record.date.isoformat(),
         "mileage": str(record.mileage),
         "category": record.category,
         "title": record.title,
-        "amount": str(record.amount),
+        "amount": str(amount) if amount is not None else "",
         "service": record.service or "",
         "note": record.note or "",
         "works": list(record.works or []),
@@ -135,12 +140,56 @@ def _optional_text(
     return text or None
 
 
+def work_item_form_values(items: list[dict]) -> list[dict[str, str]]:
+    values = []
+    for item in items:
+        amount = item["amount_cents"]
+        price = "" if amount is None else f"{amount // 100}.{amount % 100:02d}"
+        values.append(
+            {"title": item["title"], "category": item["category"], "price": price}
+        )
+    return values
+
+
+def _validate_work_items(items: list[dict], errors: dict[str, str]) -> list[dict]:
+    if not 1 <= len(items) <= MAX_WORK_ITEMS:
+        errors["work_items"] = "Проверьте количество строк заказ-наряда."
+        return []
+    result = []
+    for index, item in enumerate(items, start=1):
+        title = item["title"].strip()
+        category = item["category"]
+        price = item["price"].strip()
+        match = re.fullmatch(r"([0-9]{1,9})(?:[,.]([0-9]{1,2}))?", price)
+        if not title or len(title) > MAX_TITLE or category not in CATEGORIES:
+            errors["work_items"] = (
+                f"Строка {index}. Проверьте название и категорию работы."
+            )
+            return []
+        if price and not match:
+            errors["work_items"] = f"Строка {index}. Проверьте стоимость работы."
+            return []
+        amount = None
+        if match:
+            amount = int(match[1]) * 100 + int((match[2] or "").ljust(2, "0"))
+            if amount > MAX_AMOUNT * 100:
+                errors["work_items"] = (
+                    f"Строка {index}. Стоимость работы слишком велика."
+                )
+                return []
+        result.append({"title": title, "category": category, "amount_cents": amount})
+    return result
+
+
 def validate_record_form(
     values: dict[str, str],
     car: Car,
     record: ServiceRecord | None = None,
     today: date | None = None,
     allowed_works: Iterable[str] = (),
+    *,
+    amount_optional: bool = False,
+    amount_fractional: bool = False,
 ) -> tuple[dict, dict[str, str]]:
     """Проверяет форму записи журнала.
 
@@ -172,9 +221,23 @@ def validate_record_form(
     elif len(title) > MAX_TITLE:
         errors["title"] = f"Название — не длиннее {MAX_TITLE} символов"
 
-    amount = _whole_number(values.get("amount", ""))
-    if amount is None or amount > MAX_AMOUNT:
-        errors["amount"] = "Стоимость — целое число от 0 до 100 000 000 ₽"
+    raw_amount = values.get("amount", "").strip()
+    if amount_fractional:
+        amount = (
+            Decimal(raw_amount.replace(",", "."))
+            if re.fullmatch(r"[0-9]{1,9}(?:[,.][0-9]{1,2})?", raw_amount)
+            else None
+        )
+    else:
+        amount = _whole_number(raw_amount)
+    if (amount is None and (raw_amount or not amount_optional)) or (
+        amount is not None and amount > MAX_AMOUNT
+    ):
+        errors["amount"] = (
+            "Стоимость — от 0 до 100 000 000 ₽ с точностью до копейки"
+            if amount_fractional
+            else "Стоимость — целое число от 0 до 100 000 000 ₽"
+        )
 
     service = _optional_text(
         values,
@@ -192,11 +255,17 @@ def validate_record_form(
     if any(code not in allowed for code in chosen):
         errors["works"] = WORKS_ERROR
     works = [code for code in allowed if code in chosen] or None
+    work_items = (
+        _validate_work_items(values["work_items"], errors)
+        if "work_items" in values
+        else None
+    )
 
     if errors:
         return {}, errors
     data = {
         "works": works,
+        "work_items": work_items,
         "date": work_date,
         "mileage": mileage,
         "category": category,
@@ -214,23 +283,28 @@ def offers_mileage_update(record: ServiceRecord, car: Car) -> bool:
     return record.date >= car.mileage_date and record.mileage > car.mileage
 
 
-def spent_total(records: list[ServiceRecord]) -> int:
-    return sum(r.amount for r in records)
+def spent_total(records: list[ServiceRecord]) -> Decimal:
+    return sum((r.amount for r in records if r.amount is not None), Decimal(0))
 
 
-def spent_month(records: list[ServiceRecord], today: date | None = None) -> int:
+def spent_month(records: list[ServiceRecord], today: date | None = None) -> Decimal:
     """Расходы за текущий месяц по Москве."""
     today = today or msk_today()
     return sum(
-        r.amount
-        for r in records
-        if (r.date.year, r.date.month) == (today.year, today.month)
+        (
+            r.amount
+            for r in records
+            if r.amount is not None
+            and (r.date.year, r.date.month) == (today.year, today.month)
+        ),
+        Decimal(0),
     )
 
 
-def spent_by_category(records: list[ServiceRecord]) -> dict[str, int]:
+def spent_by_category(records: list[ServiceRecord]) -> dict[str, Decimal]:
     """Суммы по категориям, без пустых."""
-    totals = {key: 0 for key in CATEGORIES}
+    totals = {key: Decimal(0) for key in CATEGORIES}
     for r in records:
-        totals[r.category] += r.amount
+        if r.amount is not None:
+            totals[r.category] += r.amount
     return {key: amount for key, amount in totals.items() if amount}

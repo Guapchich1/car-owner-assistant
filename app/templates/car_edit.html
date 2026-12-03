@@ -21,4 +21,31 @@
 <section class="card">
     {% include "_car_form.html" %}
 </section>
+
+{% if photos %}
+<section class="card car-photos" id="car-photos">
+    <h2>Фотографии автомобиля</h2>
+    <ul class="car-photo-grid">
+        {% for photo in photos %}
+        <li>
+            <img src="{{ url_for('show_car_photo', car_id=target_car.id, photo_id=photo.id) }}" alt="Фото автомобиля {{ loop.index }}" loading="lazy">
+            <div class="heading-actions">
+                {% if target_car.cover_photo_id == photo.id %}
+                <span>На карточке</span>
+                {% else %}
+                <form method="post" action="{{ url_for('choose_car_photo', car_id=target_car.id, photo_id=photo.id) }}">
+                    {% include "_csrf_field.html" %}
+                    <button class="secondary" type="submit">Выбрать для карточки</button>
+                </form>
+                {% endif %}
+                <form method="post" action="{{ url_for('delete_car_photo', car_id=target_car.id, photo_id=photo.id) }}">
+                    {% include "_csrf_field.html" %}
+                    <button class="danger" type="submit">Удалить фото</button>
+                </form>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
 {% endblock %}

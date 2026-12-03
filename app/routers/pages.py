@@ -188,10 +188,12 @@ def render_index(
     context = page_context("car", session, user, today)
     context["saved"] = saved
     records = context["records"]
-    recent = list(reversed(records[:8]))
-    top = max((r.amount for r in recent), default=1) or 1
+    recent = [r.amount for r in records if r.amount is not None][:8]
+    top = max(recent, default=1) or 1
     context["timeline"] = list(reversed(records[:4]))
-    context["chart"] = [max(10, round(r.amount / top * 100)) for r in recent]
+    context["chart"] = [
+        max(10, round(amount / top * 100)) for amount in reversed(recent)
+    ]
     car = context["car"]
     # Сразу после правки машины: её новые данные могли разойтись с анкетой
     context["car_warnings"] = (
@@ -244,9 +246,17 @@ def history(
     found = [
         r
         for r in records
-        if (type == "all" or r.category == type)
+        if (
+            type == "all"
+            or r.category == type
+            or any(item["category"] == type for item in r.work_items or [])
+        )
         and (year == "all" or str(r.date.year) == year)
-        and (query in r.title.lower() or query in (r.service or "").lower())
+        and (
+            query in r.title.lower()
+            or query in (r.service or "").lower()
+            or any(query in item["title"].lower() for item in r.work_items or [])
+        )
     ]
     saved_record = user_record(session, user, saved) if saved else None
     car = context["car"]

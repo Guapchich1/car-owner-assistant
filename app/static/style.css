@@ -425,10 +425,10 @@ a {
     gap: 16px;
 }
 
-/* Выбор способа добавления машины: две карточки-ссылки */
+/* Выбор способа добавления машины */
 .add-choice {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 18px;
     max-width: 860px;
 }
@@ -778,6 +778,83 @@ input:target {
     padding: 19px;
 }
 
+.car-visual.with-photo {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.car-visual .car-photo {
+    position: static;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    margin-top: 12px;
+    border-radius: 8px;
+    object-fit: cover;
+    filter: none;
+}
+
+.car-photos {
+    margin-top: 18px;
+}
+
+.car-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    gap: 16px;
+    padding: 0;
+    list-style: none;
+}
+
+.car-photo-grid img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    margin-bottom: 8px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+.record-work-details {
+    margin-top: 6px;
+}
+
+.record-work-details summary {
+    cursor: pointer;
+    color: var(--green);
+}
+
+.record-work-details div {
+    margin-top: 6px;
+    white-space: pre-line;
+}
+
+.record-work-details ul {
+    margin: 8px 0 0;
+    padding-inline-start: 18px;
+}
+
+.record-work-details li + li {
+    margin-top: 6px;
+}
+
+.order-items {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.order-items legend {
+    padding: 0;
+    font-weight: 600;
+}
+
+.order-item {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+}
+
 .car-info .tag {
     font-size: 10px;
     color: var(--green);
@@ -805,6 +882,40 @@ input:target {
 
 .spec:last-of-type {
     border: 0;
+}
+
+.vin-disclosure {
+    width: 100%;
+}
+
+.vin-disclosure summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.vin-disclosure summary::-webkit-details-marker {
+    display: none;
+}
+
+.vin-show,
+.vin-hide {
+    color: var(--green);
+    text-decoration: underline;
+}
+
+.vin-disclosure:not([open]) .vin-hide,
+.vin-disclosure[open] .vin-show {
+    display: none;
+}
+
+.vin-value {
+    display: block;
+    margin-top: 8px;
+    text-align: right;
+    overflow-wrap: anywhere;
 }
 
 .aside-card {

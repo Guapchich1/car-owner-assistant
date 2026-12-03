@@ -2,6 +2,7 @@
 {% from "_icons.html" import icon %}
 <form class="car-form" method="post" action="{{ form_action }}">
     {% include "_csrf_field.html" %}
+    {% if document_draft %}<input type="hidden" name="document_draft" value="{{ document_draft }}">{% endif %}
     {% if errors %}
     <div class="form-error" role="alert">Проверьте поля формы — некоторые заполнены неверно.</div>
     {% endif %}
@@ -17,7 +18,7 @@
             {% if errors.mileage %}<div class="form-error" id="mileage-error">{{ errors.mileage }}</div>{% endif %}
         </div>
         <div class="form-field">
-            <label for="category">Категория</label>
+            <label for="category">{{ "Категория визита" if values.work_items else "Категория" }}</label>
             <select id="category" name="category" required>
                 <option value="">Выберите категорию</option>
                 {% for code, title in work_types.items() %}
@@ -28,7 +29,7 @@
         </div>
         <div class="form-field">
             <label for="amount">Стоимость, ₽</label>
-            <input id="amount" name="amount" type="number" inputmode="numeric" min="0" max="100000000" step="1" required value="{{ values.amount }}">
+            <input id="amount" name="amount" type="number" inputmode="{{ 'decimal' if amount_fractional else 'numeric' }}" min="0" max="100000000" step="{{ '0.01' if amount_fractional else '1' }}"{% if not amount_optional %} required{% endif %} value="{{ values.amount }}">
             {% if errors.amount %}<div class="form-error" id="amount-error">{{ errors.amount }}</div>{% endif %}
         </div>
         <div class="form-field full">
@@ -42,8 +43,36 @@
             <input id="service" name="service" maxlength="{{ max_service }}" placeholder="Сервис, мастер или «сам»" value="{{ values.service }}">
             {% if errors.service %}<div class="form-error" id="service-error">{{ errors.service }}</div>{% endif %}
         </div>
+        {% if values.work_items %}
+        <fieldset class="form-field full order-items">
+            <legend>Выполненные работы</legend>
+            {% if errors.work_items %}<p class="form-error" role="alert">{{ errors.work_items }}</p>{% endif %}
+            {% for item in values.work_items %}
+            {% set index = loop.index %}
+            <div class="form-grid order-item">
+                <div class="form-field full">
+                    <label for="item-title-{{ index }}">Название работы {{ index }}</label>
+                    <input id="item-title-{{ index }}" name="item_titles" maxlength="{{ max_title }}" required value="{{ item.title }}">
+                </div>
+                <div class="form-field">
+                    <label for="item-category-{{ index }}">Категория работы {{ index }}</label>
+                    <select id="item-category-{{ index }}" name="item_categories" required>
+                        <option value="">Выберите категорию</option>
+                        {% for code, title in work_types.items() %}
+                        <option value="{{ code }}"{% if code == item.category %} selected{% endif %}>{{ title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="item-price-{{ index }}">Стоимость работы {{ index }}, ₽</label>
+                    <input id="item-price-{{ index }}" name="item_prices" type="number" inputmode="decimal" min="0" max="100000000" step="0.01" value="{{ item.price }}">
+                </div>
+            </div>
+            {% endfor %}
+        </fieldset>
+        {% endif %}
         <div class="form-field full">
-            <label for="note">Примечание</label>
+            <label for="note">{{ "Выполненные работы и их стоимость" if (record and record.source == "work_order" and not values.work_items) else "Примечание" }}</label>
             <textarea id="note" name="note" maxlength="{{ max_note }}" placeholder="Запчасти, артикулы, что заметил мастер">{{ values.note }}</textarea>
             {% if errors.note %}<div class="form-error" id="note-error">{{ errors.note }}</div>{% endif %}
         </div>

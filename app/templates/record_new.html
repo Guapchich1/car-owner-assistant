@@ -5,10 +5,21 @@
 {% block content %}
 <div class="page-heading">
     <div>
-        <h1>Добавить запись</h1>
+        <h1>{{ "Черновик заказ-наряда" if document_draft else "Добавить запись" }}</h1>
+        {% if document_draft %}
+        <p>Совпадения с регламентом отмечены автоматически. Проверьте данные визита и поправьте галочки перед сохранением.</p>
+        <p>VIN в заказ-наряде {{ order_vin }}</p>
+        {% else %}
         <p>Работа, пробег и стоимость — для журнала и расходов</p>
+        {% endif %}
     </div>
 </div>
+
+{% if order_vin_mismatch %}
+<div class="callout survey-warning" role="status">
+    VIN в заказ-наряде не совпадает с VIN выбранной машины. При сохранении запись попадёт в журнал {{ car.make }} {{ car.model }}.
+</div>
+{% endif %}
 
 <section class="card">
     {% include "_record_form.html" %}

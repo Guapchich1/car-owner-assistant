@@ -2,6 +2,7 @@
 анкета и VIN."""
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
@@ -12,13 +13,16 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
     false,
     func,
+    select,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.db import Base
 
@@ -39,6 +43,8 @@ CATEGORIES = ("oil", "filters", "brakes", "tires", "diagnostic", "other")
 RECORD_SOURCES = {
     "manual": "Добавлено вручную",
     "apipoint": "Из истории apipoint",
+    "pdf_report": "Из PDF-отчёта",
+    "work_order": "Из заказ-наряда",
 }
 
 # Откуда показание пробега: машину добавили, пользователь подтвердил оценку,
@@ -211,6 +217,19 @@ class UserSession(Base):
     user: Mapped[User] = relationship(back_populates="sessions")
 
 
+class CarPhoto(Base):
+    """Фото автомобиля, доступное владельцу."""
+
+    __tablename__ = "car_photos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    car_id: Mapped[int] = mapped_column(
+        ForeignKey("cars.id", ondelete="CASCADE"), index=True
+    )
+    jpeg: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    is_cover: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
 class Car(Base):
     """Машина пользователя."""
 
@@ -247,6 +266,14 @@ class Car(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.current_timestamp()
     )
+    cover_photo_id: Mapped[int | None] = column_property(
+        select(CarPhoto.id)
+        .where(CarPhoto.car_id == id)
+        .order_by(CarPhoto.is_cover.desc(), CarPhoto.id)
+        .limit(1)
+        .correlate_except(CarPhoto)
+        .scalar_subquery()
+    )
 
     records: Mapped[list["ServiceRecord"]] = relationship(
         back_populates="car",
@@ -275,6 +302,7 @@ class ServiceRecord(Base):
         CheckConstraint(
             _one_of("source", RECORD_SOURCES), name="ck_service_records_source"
         ),
+        UniqueConstraint("car_id", "document_hash", name="uq_record_car_document"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -285,7 +313,8 @@ class ServiceRecord(Base):
     mileage: Mapped[int] = mapped_column(Integer)  # пробег на момент работы, км
     category: Mapped[str] = mapped_column(String(20))
     title: Mapped[str] = mapped_column(String(200))  # название работы
-    amount: Mapped[int] = mapped_column(Integer)  # стоимость, целые рубли
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # стоимость, рубли
+    document_hash: Mapped[str | None] = mapped_column(String(64))
     service: Mapped[str | None] = mapped_column(String(200))  # где выполнено
     note: Mapped[str | None] = mapped_column(Text)  # примечание
     # Откуда запись: код из RECORD_SOURCES
@@ -295,6 +324,7 @@ class ServiceRecord(Base):
     # Работы регламента, сделанные в этой записи: коды из справочника.
     # Только по ним план ТО узнаёт, когда работу делали; категория — для расходов
     works: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+    work_items: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True))
 
     car: Mapped[Car] = relationship(back_populates="records")
 

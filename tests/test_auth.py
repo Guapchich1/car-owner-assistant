@@ -30,6 +30,9 @@ CAR_URLS = [
     ("GET", "/cars/{car_id}/edit"),
     ("POST", "/cars/{car_id}/edit"),
     ("POST", "/cars/{car_id}/delete"),
+    ("GET", "/cars/{car_id}/photos/{photo_id}"),
+    ("POST", "/cars/{car_id}/photos/{photo_id}/cover"),
+    ("POST", "/cars/{car_id}/photos/{photo_id}/delete"),
     ("GET", "/cars/{car_id}/survey"),
     ("GET", "/cars/{car_id}/survey/edit"),
     ("POST", "/cars/{car_id}/survey/edit"),
@@ -37,6 +40,8 @@ CAR_URLS = [
     ("POST", "/cars/{car_id}/survey/clear"),
     ("GET", "/cars/{car_id}/records/new"),
     ("POST", "/cars/{car_id}/records/new"),
+    ("GET", "/cars/{car_id}/records/order"),
+    ("POST", "/cars/{car_id}/records/order"),
     ("GET", "/cars/{car_id}/records/works"),
     ("POST", "/cars/{car_id}/mileage"),
     ("POST", "/cars/{car_id}/mileage/confirm"),
@@ -80,7 +85,7 @@ def app_routes():
 
 
 def fill_path(path, car_id=1):
-    return path.replace("{car_id}", str(car_id))
+    return path.replace("{car_id}", str(car_id)).replace("{photo_id}", "1")
 
 
 def page_token(client, url):

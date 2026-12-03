@@ -52,7 +52,7 @@
                 <span class="event-dot">{{ icon("check") }}</span>
                 <h3>{{ r.mileage | km }}<time>{{ r.date | ru_date }}</time></h3>
                 <p>{{ r.title }}</p>
-                <div class="tiny-price">{{ r.amount | money }} · {{ r.service or "Сервис не указан" }}</div>
+                <div class="tiny-price">{% if r.amount is not none %}{{ r.amount | money }} · {% endif %}{{ r.service or "Сервис не указан" }}</div>
             </div>
             {% else %}
             <p class="subtext">Записей пока нет. <a href="/cars/{{ car.id }}/records/new">Добавить запись</a></p>

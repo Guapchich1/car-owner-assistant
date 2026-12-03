@@ -11,6 +11,7 @@
     </div>
     {% if car %}
     <div class="heading-actions">
+        <a class="secondary" href="/cars/{{ car.id }}/records/order">Загрузить заказ-наряд</a>
         <a class="primary" href="/cars/{{ car.id }}/records/new">{{ icon("wrench") }}Добавить запись</a>
     </div>
     {% endif %}
@@ -73,9 +74,27 @@
             {% for r in found %}
             <tr>
                 <td>{{ r.date | ru_date }}<br><small>{{ r.mileage | km }}</small></td>
-                <td><strong>{{ r.title }}</strong><small>{{ work_types[r.category] }} · {{ record_sources[r.source] }}</small></td>
+                <td>
+                    <strong>{{ r.title }}</strong><small>{{ work_types[r.category] }} · {{ record_sources[r.source] }}</small>
+                    {% if r.source == "work_order" and (r.work_items or r.note) %}
+                    <details class="record-work-details">
+                        <summary>Список работ</summary>
+                        {% if r.work_items %}
+                        <ul>
+                            {% for item in r.work_items %}
+                            <li>
+                                {{ item.title }}{% if item.amount_cents is not none %} — {{ (item.amount_cents / 100) | money }}{% endif %}
+                                <small>{{ work_types[item.category] }}</small>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% endif %}
+                        {% if r.note %}<div>{{ r.note }}</div>{% endif %}
+                    </details>
+                    {% endif %}
+                </td>
                 <td>{{ r.service or "—" }}</td>
-                <td>{{ r.amount | money }}</td>
+                <td>{{ r.amount | money if r.amount is not none else "—" }}</td>
                 <td><a class="text-btn" href="/records/{{ r.id }}/edit">Изменить</a></td>
             </tr>
             {% endfor %}

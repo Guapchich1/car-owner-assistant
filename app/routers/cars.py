@@ -1,14 +1,15 @@
 """Машина: добавление из справочника или по VIN, редактирование и удаление."""
 
+from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Car, User
+from app.models import Car, CarPhoto, ServiceRecord, User
 from app.routers.pages import (
     CurrentUser,
     DbSession,
@@ -16,6 +17,11 @@ from app.routers.pages import (
     page_context,
     render_index,
     templates,
+)
+from app.services.car_photos import (
+    forget_report_photos,
+    remember_report_photos,
+    report_draft_photos,
 )
 from app.services.cars import (
     FORM_FIELDS,
@@ -25,6 +31,12 @@ from app.services.cars import (
     validate_car_form,
     values_from_car,
 )
+from app.services.documents import (
+    DocumentError,
+    load_draft,
+    read_upload,
+    sign_draft,
+)
 from app.services.mileage import (
     car_rate,
     estimate,
@@ -32,7 +44,9 @@ from app.services.mileage import (
     set_mileage,
     validate_new_mileage,
 )
-from app.services.records import top_record
+from app.services.records import top_record, validate_record_form
+from app.services.users import SESSION_COOKIE
+from app.services.vehicle_reports import read_vehicle_report
 from app.services.vin import (
     DAILY_LIMIT,
     FORMAT_ERROR,
@@ -86,10 +100,11 @@ def vin_context(session: Session, user: User) -> dict:
 # Поле формы — строка, по умолчанию пустая: проверку и понятные сообщения
 # об ошибках делает validate_car_form, а не FastAPI
 FormField = Annotated[str, Form()]
+EventField = Annotated[list[str], Form()]
 
 
 # Способы добавления машины: адрес /cars/new?by=…
-ADD_MODES = ("vin", "manual")
+ADD_MODES = ("vin", "manual", "pdf")
 VIN_REQUIRED = "Введите VIN. Если его нет под рукой — добавьте машину вручную."
 
 
@@ -102,8 +117,9 @@ def render_form(
     mode: str,
     status_code: int = 200,
     details_hidden: bool = False,
+    report_review: dict | None = None,
 ) -> HTMLResponse:
-    """Форма добавления: mode — vin (с полем VIN) или manual (только справочник).
+    """Форма добавления из справочника, по VIN или по PDF-отчёту.
 
     details_hidden — по VIN поля машины скрыты, пока VIN не расшифрован.
     """
@@ -116,6 +132,7 @@ def render_form(
         add_mode=mode,
         vin_mode=mode == "vin",
         details_hidden=details_hidden,
+        report_review=report_review,
     )
     return templates.TemplateResponse(
         request, "car_new.html", context, status_code=status_code
@@ -140,17 +157,66 @@ def render_edit_form(
         mismatches=catalog_mismatches(car),
         form_action=f"/cars/{car.id}/edit",
         submit_label="Сохранить изменения",
+        photos=session.scalars(
+            select(CarPhoto).where(CarPhoto.car_id == car.id).order_by(CarPhoto.id)
+        ).all(),
     )
     return templates.TemplateResponse(
         request, "car_edit.html", context, status_code=status_code
     )
 
 
+def get_target_photo(photo_id: int, session: DbSession, car: TargetCar) -> CarPhoto:
+    photo = session.scalar(
+        select(CarPhoto).where(CarPhoto.id == photo_id, CarPhoto.car_id == car.id)
+    )
+    if photo is None:
+        raise HTTPException(status_code=404)
+    return photo
+
+
+TargetPhoto = Annotated[CarPhoto, Depends(get_target_photo)]
+
+
+@router.get("/{car_id}/photos/{photo_id}")
+def show_car_photo(photo: TargetPhoto) -> Response:
+    return Response(
+        photo.jpeg,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/{car_id}/photos/{photo_id}/cover")
+def choose_car_photo(
+    session: DbSession, car: TargetCar, photo: TargetPhoto
+) -> Response:
+    session.execute(
+        update(CarPhoto)
+        .where(CarPhoto.car_id == car.id)
+        .values(is_cover=CarPhoto.id == photo.id)
+    )
+    session.commit()
+    return RedirectResponse(f"/cars/{car.id}/edit#car-photos", status_code=303)
+
+
+@router.post("/{car_id}/photos/{photo_id}/delete")
+def delete_car_photo(
+    session: DbSession, car: TargetCar, photo: TargetPhoto
+) -> Response:
+    session.delete(photo)
+    session.commit()
+    return RedirectResponse(f"/cars/{car.id}/edit#car-photos", status_code=303)
+
+
 @router.get("/new", response_class=HTMLResponse)
 def new_car(
     request: Request, session: DbSession, user: CurrentUser, by: str = ""
 ) -> Response:
-    """Добавление машины: без by — выбор способа (по VIN или вручную), с by — форма.
+    """Добавление машины: без by — выбор способа, с by — форма.
 
     Машина пока одна: если она есть — на главную.
     """
@@ -160,9 +226,105 @@ def new_car(
         context = page_context("car", session, user)
         context.update(vin_context(session, user))
         return templates.TemplateResponse(request, "car_new_choice.html", context)
+    if by == "pdf":
+        return report_upload_page(request, session, user)
     return render_form(
         request, session, user, form_values({}), {}, by, details_hidden=by == "vin"
     )
+
+
+def report_upload_page(
+    request: Request, session: Session, user: User, error: str = ""
+) -> HTMLResponse:
+    context = page_context("car", session, user)
+    context.update(
+        title="Загрузить PDF-отчёт",
+        hint="Выберите отчёт об автомобиле с текстовым слоем.",
+        file_type="PDF",
+        accept="application/pdf,.pdf",
+        upload_url="/cars/new/report",
+        cancel_url="/cars/new",
+        error=error,
+    )
+    return templates.TemplateResponse(
+        request, "document_upload.html", context, status_code=422 if error else 200
+    )
+
+
+@router.post("/new/report", response_class=HTMLResponse)
+def preview_report(
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+    document: Annotated[UploadFile | None, File()] = None,
+) -> Response:
+    if get_car(session, user):
+        return RedirectResponse("/", status_code=303)
+    try:
+        content = read_upload(document, b"%PDF-", "PDF")
+        report, photos = read_vehicle_report(content)
+    except DocumentError as exc:
+        return report_upload_page(request, session, user, str(exc))
+    if photos:
+        report["photo_key"] = remember_report_photos(photos)
+    review = {
+        "report": report,
+        "token": sign_draft(report, request.cookies[SESSION_COOKIE], "vehicle-report"),
+        "mileage_date": report["reading"]["date"],
+        "selected": [],
+        "photo_count": len(photos),
+    }
+    return render_form(
+        request,
+        session,
+        user,
+        form_values(report["values"]),
+        {},
+        "pdf",
+        report_review=review,
+    )
+
+
+def apply_report_review(car: Car, mileage: int, today: date, review: dict) -> dict:
+    reading = review["report"]["reading"]
+    report_date = date.fromisoformat(reading["date"]) if reading["date"] else None
+    try:
+        on_date = date.fromisoformat(review["mileage_date"])
+    except ValueError:
+        return {"mileage_date": "Укажите дату пробега."}
+    if on_date > today or on_date.year < car.year - 1:
+        return {"mileage_date": "Проверьте дату пробега и год выпуска машины."}
+    if report_date is not None:
+        if (
+            report_date > today
+            or report_date.year < car.year - 1
+            or on_date < report_date
+        ):
+            return {
+                "mileage_date": "Дата пробега должна совпадать с датой замера или быть позже."
+            }
+        if on_date > report_date and mileage < reading["mileage"]:
+            return {
+                "mileage": "Более свежий пробег не может быть меньше показания из отчёта."
+            }
+    using_earlier_reading = report_date is not None and on_date > report_date
+    if using_earlier_reading:
+        set_mileage(car, reading["mileage"], report_date, "car_added")
+    else:
+        set_mileage(car, mileage, on_date, "car_added")
+    for index, event in enumerate(review["report"]["events"]):
+        if str(index) not in review["selected"]:
+            continue
+        values = {**event, "category": "other", "mileage": str(event["mileage"])}
+        data, errors = validate_record_form(
+            values, car, today=today, amount_optional=True
+        )
+        if errors:
+            return {"events": f"{event['title']}. {next(iter(errors.values()))}"}
+        car.records.append(ServiceRecord(**data, source="pdf_report"))
+    if using_earlier_reading:
+        set_mileage(car, mileage, on_date, "manual")
+    return {}
 
 
 @router.post("/new", response_class=HTMLResponse)
@@ -180,10 +342,35 @@ def create_car(
     year: FormField = "",
     mileage: FormField = "",
     gearbox: FormField = "",
+    document_draft: FormField = "",
+    mileage_date: FormField = "",
+    selected_events: EventField = None,
 ) -> Response:
     """Сохраняет машину. При ошибке форма возвращается с введёнными данными."""
     if get_car(session, user):
         return RedirectResponse("/", status_code=303)
+    review = None
+    photo_key = None
+    photos = []
+    if by == "pdf":
+        try:
+            report = load_draft(
+                document_draft, request.cookies[SESSION_COOKIE], "vehicle-report"
+            )
+            photo_key = report.get("photo_key")
+            if photo_key and not (photos := report_draft_photos(photo_key)):
+                raise DocumentError(
+                    "Фото из черновика недоступны. Загрузите PDF заново."
+                )
+        except DocumentError as exc:
+            return report_upload_page(request, session, user, str(exc))
+        review = {
+            "report": report,
+            "token": document_draft,
+            "mileage_date": mileage_date,
+            "selected": selected_events or [],
+            "photo_count": len(photos),
+        }
     values = {
         "vin": vin,
         "brand": brand,
@@ -201,18 +388,44 @@ def create_car(
         # Способ добавления сохраняется; если его нет — по тому, введён ли VIN
         mode = by if by in ADD_MODES else ("vin" if vin.strip() else "manual")
         return render_form(
-            request, session, user, values, errors, mode, status_code=422
+            request,
+            session,
+            user,
+            values,
+            errors,
+            mode,
+            status_code=422,
+            report_review=review,
         )
     mileage = data.pop("mileage")
     car = Car(**data, owner_id=user.id)
-    set_mileage(car, mileage, today, "car_added")
+    if review:
+        errors = apply_report_review(car, mileage, today, review)
+        if errors:
+            return render_form(
+                request,
+                session,
+                user,
+                values,
+                errors,
+                by,
+                status_code=422,
+                report_review=review,
+            )
+    else:
+        set_mileage(car, mileage, today, "car_added")
     session.add(car)
     try:
+        if photos:
+            session.flush()
+            session.add_all(CarPhoto(car_id=car.id, jpeg=photo) for photo in photos)
         session.commit()
     except IntegrityError:
         # Форму отправили дважды одновременно: машина у пользователя уже есть
         session.rollback()
         return RedirectResponse("/", status_code=303)
+    if photo_key:
+        forget_report_photos(photo_key)
     # Сразу предлагаем анкету: её можно пропустить и вернуться позже из карточки
     return RedirectResponse(f"/cars/{car.id}/survey/edit", status_code=303)
 

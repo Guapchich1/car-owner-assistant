@@ -95,6 +95,9 @@ def _has(text: str, *parts: str) -> bool:
 
 
 GEARBOX_WORDS = ("акпп", "мкпп", "кпп", "коробк", "вариатор", "редуктор", "dsg")
+ORDER_WORK_ALIASES = {
+    "atf": ("Замена масла АКПП", "Масло в АКПП — замена", "Замена ATF"),
+}
 
 # Подсказка галочек по названию работы: код → проверка нормализованного названия.
 # Только коды, которые есть в справочнике моделей
@@ -137,6 +140,23 @@ def suggest_works(title: str, codes: list[str]) -> list[str]:
     text = _norm(title)
     return [
         code for code in codes if code in SUGGEST_RULES and SUGGEST_RULES[code](text)
+    ]
+
+
+def matching_order_works(car: Car, titles: list[str]) -> list[str]:
+    """Отмечает только точные работы регламента машины из списка заказ-наряда."""
+
+    def normalized(title: str) -> tuple[str, ...]:
+        return tuple(re.findall(r"\w+", _norm(title)))
+
+    titles_normalized = {normalized(title) for title in titles}
+    return [
+        work["code"]
+        for work in car_regulation(car)["works"]
+        if any(
+            normalized(title) in titles_normalized
+            for title in (work["title"], *ORDER_WORK_ALIASES.get(work["code"], ()))
+        )
     ]
 
 

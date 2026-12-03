@@ -2,7 +2,7 @@
    При выборе в любом списке HTMX запрашивает блок заново с /cars/new/fields. #}
 {% set generation = options.generation %}
 {% macro field_error(name) %}{% if errors[name] %}<div class="form-error" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
-{% macro htmx() %}hx-get="/cars/new/fields" hx-trigger="change" hx-target="#car-fields" hx-include="closest form"{% endmacro %}
+{% macro htmx() %}hx-get="/cars/new/fields" hx-trigger="change" hx-target="#car-fields" hx-include="#car-fields"{% endmacro %}
 <div class="form-field">
     <label for="brand">Марка</label>
     <select id="brand" name="brand" required {{ htmx() }}>

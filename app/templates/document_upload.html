@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} — АвтоГид AI{% endblock %}
+
+{% block content %}
+<div class="page-heading">
+    <div>
+        <h1>{{ title }}</h1>
+        <p>{{ hint }} После загрузки проверьте черновик перед сохранением.</p>
+    </div>
+</div>
+<section class="card">
+    <form class="car-form" method="post" action="{{ upload_url }}" enctype="multipart/form-data">
+        {% include "_csrf_field.html" %}
+        <div class="form-field">
+            <label for="document">Файл {{ file_type }} до 8 МБ</label>
+            <input id="document" name="document" type="file" accept="{{ accept }}" required>
+        </div>
+        {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+        <div class="heading-actions">
+            <button type="submit" class="primary">Загрузить и распознать</button>
+            <a class="secondary" href="{{ cancel_url }}">Отмена</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

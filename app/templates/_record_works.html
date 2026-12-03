@@ -7,6 +7,7 @@
         <label class="check-option"><input type="checkbox" name="works" value="{{ code }}"{% if code in works_checked %} checked{% endif %} onchange="document.getElementById('works-touched').value = '1'">{{ title }}</label>
         {% endfor %}
     </div>
-    <small class="subtext">Необязательно. По отмеченным работам строится план ТО. Галочки подсказываем по названию — проверьте их.</small>
+    <small class="subtext">Необязательно. По отмеченным работам строится план ТО.{% if not works_touched %} Галочки подсказываем по названию — проверьте их.{% endif %}</small>
+    {% if order_suggestions_url %}<a class="text-btn" href="{{ order_suggestions_url }}">Подставить галочки из заказ-наряда</a>{% endif %}
     {% if errors and errors.works %}<div class="form-error" id="works-error">{{ errors.works }}</div>{% endif %}
 </div>

@@ -6,7 +6,9 @@
 <div class="page-heading">
     <div>
         <h1>Добавить машину</h1>
-        {% if vin_mode %}
+        {% if report_review %}
+        <p>Проверьте характеристики, пробег и выбранные события из отчёта.</p>
+        {% elif vin_mode %}
         <p>Введите VIN и нажмите «Заполнить по VIN», затем проверьте подставленные данные</p>
         {% else %}
         <p>Выберите машину из справочника по шагам: марка, модель, поколение и двигатель</p>
@@ -18,6 +20,9 @@
 </div>
 
 <section class="card">
+    {% if report_review and report_review.photo_count %}
+    <div class="callout" role="status">Фото из PDF — {{ report_review.photo_count }}. После сохранения машины можно выбрать снимок для карточки.</div>
+    {% endif %}
     {% include "_car_form.html" %}
 </section>
 {% endblock %}

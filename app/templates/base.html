@@ -51,10 +51,14 @@
                 <section class="car-card">
                     {% if car %}
                     {% set gearbox = gearboxes.get(car.gearbox) or "Не указана" %}
-                    <div class="car-visual">
+                    <div class="car-visual{% if car.cover_photo_id %} with-photo{% endif %}">
                         <h2>{{ car_name }}</h2>
                         <p>{{ car.year }} · {{ car.engine or "Двигатель не указан" }} · {{ gearbox }}</p>
+                        {% if car.cover_photo_id %}
+                        <img class="car-photo" src="{{ url_for('show_car_photo', car_id=car.id, photo_id=car.cover_photo_id) }}" alt="{{ car_name }}">
+                        {% else %}
                         <img src="{{ url_for('static', path='img/car.png') }}" alt="{{ car_name }}">
+                        {% endif %}
                     </div>
                     <div class="car-info">
                         <span class="tag">Мой автомобиль</span>
@@ -63,7 +67,20 @@
                         <div class="spec"><span>Коробка</span><b>{{ gearbox }}</b></div>
                         <div class="spec"><span>Год выпуска</span><b>{{ car.year }}</b></div>
                         <div class="spec"><span>Пробег</span><b>{{ car.mileage | km }}</b></div>
-                        <div class="spec"><span>VIN</span><b>{{ car.vin or "Не указан" }}</b></div>
+                        <div class="spec">
+                            {% if car.vin %}
+                            <details class="vin-disclosure">
+                                <summary>
+                                    <span>VIN</span>
+                                    <span class="vin-show">Показать</span>
+                                    <span class="vin-hide">Скрыть</span>
+                                </summary>
+                                <b class="vin-value">{{ car.vin }}</b>
+                            </details>
+                            {% else %}
+                            <span>VIN</span><b>Не указан</b>
+                            {% endif %}
+                        </div>
                         <div class="spec"><span>Добавлена</span><b>{{ car.created_at | msk_datetime }} (МСК)</b></div>
                         <a class="primary wide" href="/cars/{{ car.id }}/edit">{{ icon("edit") }}Редактировать авто</a>
                         <a class="secondary wide" href="/cars/{{ car.id }}/survey">{{ icon("book") }}{{ "Анкета об использовании" if car.survey else "Заполнить анкету" }}</a>
