@@ -345,6 +345,7 @@ def create_car(
     document_draft: FormField = "",
     mileage_date: FormField = "",
     selected_events: EventField = None,
+    save_photos: FormField = "",
 ) -> Response:
     """Сохраняет машину. При ошибке форма возвращается с введёнными данными."""
     if get_car(session, user):
@@ -358,7 +359,9 @@ def create_car(
                 document_draft, request.cookies[SESSION_COOKIE], "vehicle-report"
             )
             photo_key = report.get("photo_key")
-            if photo_key and not (photos := report_draft_photos(photo_key)):
+            if photo_key:
+                photos = report_draft_photos(photo_key) or []
+            if photo_key and save_photos == "1" and not photos:
                 raise DocumentError(
                     "Фото из черновика недоступны. Загрузите PDF заново."
                 )
@@ -370,6 +373,7 @@ def create_car(
             "mileage_date": mileage_date,
             "selected": selected_events or [],
             "photo_count": len(photos),
+            "save_photos": save_photos == "1",
         }
     values = {
         "vin": vin,
@@ -416,7 +420,7 @@ def create_car(
         set_mileage(car, mileage, today, "car_added")
     session.add(car)
     try:
-        if photos:
+        if photos and save_photos == "1":
             session.flush()
             session.add_all(CarPhoto(car_id=car.id, jpeg=photo) for photo in photos)
         session.commit()

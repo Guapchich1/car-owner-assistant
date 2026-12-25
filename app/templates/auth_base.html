@@ -7,13 +7,17 @@
     <title>{% block title %}АвтоГид AI{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v={{ static_version('style.css') }}">
 </head>
-<body>
-    {% from "_icons.html" import icon %}
+<body class="book auth">
     {# Страницы без машины и сводок: вход, регистрация, 404 и 403. #}
     <header class="topbar">
-        <a class="logo" href="/">{{ icon("car") }}АвтоГид AI</a>
+        <a class="logo" href="/">АвтоГид AI</a>
     </header>
     <main class="auth-page">
+        {% block illustration %}
+        <img src="{{ url_for('static', path='img/kolesych-180.png') }}"
+             srcset="{{ url_for('static', path='img/kolesych-180.png') }} 180w, {{ url_for('static', path='img/kolesych-600.png') }} 600w"
+             sizes="(max-width: 660px) 110px, 300px" alt="Колёсыч">
+        {% endblock %}
         <section class="auth-card">
             {% block content %}{% endblock %}
         </section>

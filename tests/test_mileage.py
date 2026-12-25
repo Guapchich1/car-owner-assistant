@@ -262,7 +262,7 @@ def prompt_shown(html: str) -> bool:
 def test_estimate_on_home_marked_approximate(client, tracked_car, set_today):
     set_today(ADDED + timedelta(days=3))
 
-    stats = client.get("/").text.split('class="stats"', 1)[1]
+    stats = client.get("/").text.split('class="odometer"', 1)[1].split("</div>", 1)[0]
 
     # 900 км в месяц ≈ 29,6 км в день; за 3 дня ≈ 89 км
     assert f"≈ {format_km(84589)}" in stats
@@ -373,4 +373,4 @@ def test_plan_uses_rate_from_readings(client, session, tracked_car, set_today):
     html = client.get("/maintenance").text
 
     # 15 000 км по 100 км в день — 150 дней
-    assert "По пробегу — примерно 30.04.2027" in html
+    assert "Планируйте ТО примерно 30.04.2027" in html

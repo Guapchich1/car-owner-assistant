@@ -1,32 +1,73 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_plan.html" import status_pill, interval_text, last_text, due_lines %}
+{% from "_plan.html" import interval_text, last_text, due_lines %}
 
 {% block title %}План ТО — АвтоГид AI{% endblock %}
 
 {% block content %}
 <div class="page-heading">
     <div>
-        <h1>План технического обслуживания</h1>
-        <p>Сроки работ по регламенту модели и вашему журналу</p>
+        {% if car %}<h1>План ТО</h1>{% else %}<h1>План технического обслуживания</h1>{% endif %}
     </div>
 </div>
 
 {% if not car %}
-<section class="card empty">
+<section class="empty">
+    <img src="{{ url_for('static', path='img/kolesych-180.png') }}" alt="">
     <h2>Добавьте машину</h2>
     <p>План ТО строится по регламенту модели из справочника.</p>
     <a class="primary" href="/cars/new">{{ icon("car") }}Добавить машину</a>
 </section>
 {% else %}
-<div class="callout">{{ icon("book") }}Регламент ориентировочный, сверяйтесь с сервисной книжкой.</div>
+{% set work = next_work %}
+{% if work %}
+<section class="instrument" data-status="{{ work.status }}">
+    {% set has_dial = work.interval_km and work.km_left is not none and (work.status != "overdue" or work.km_left < 0) %}
+    {% if has_dial %}
+    {% set driven = [0, work.interval_km - work.km_left] | max %}
+    {% set fraction = [1, driven / work.interval_km] | min %}
+    <div class="dial">
+        <svg viewBox="0 0 320 178" aria-hidden="true">
+            <path d="M12 161a148 148 0 0 1 296 0" pathLength="100" stroke="#435660"/>
+            <path d="M12 161a148 148 0 0 1 296 0" pathLength="100" stroke="currentColor" stroke-dasharray="{{ fraction * 100 }} 100"/>
+            {% for i in range(41) %}
+            <path d="M160 27v{{ 11 if i % 5 == 0 else 5 }}" transform="rotate({{ i * 4.5 - 90 }} 160 161)" stroke="#b8c5cb" stroke-width="{{ 2 if i % 5 == 0 else 1 }}"/>
+            {% endfor %}
+            <circle cx="12" cy="161" r="6" fill="#17242f" stroke="currentColor" stroke-width="3" transform="rotate({{ fraction * 180 }} 160 161)"/>
+        </svg>
+        <div>
+            {{ "Осталось по пробегу" if work.km_left >= 0 else "Перепробег" }}
+            <strong>{{ work.km_left | abs | km }}</strong>
+        </div>
+        <small>Пройдено {{ driven | km }} из {{ work.interval_km | km }}</small>
+    </div>
+    {% endif %}
+    <div class="instrument-info">
+        <p class="instrument-date">{{ plan_statuses[work.status] }} · Пробег на {{ car.mileage_date | ru_date }}</p>
+        <h2>{{ work.title }}</h2>
+        <div class="service-due">{{ due_lines(work, has_dial) }}</div>
+        <p>{{ last_text(work) }} · {{ interval_text(work) }}</p>
+        <a class="primary" href="{{ work.mark_done_url }}">Отметить выполненным</a>
+        <a class="find-service" href="/#service-query">Найти сервис</a>
+    </div>
+</section>
+{% else %}
+<section class="plan-start">
+    <div>
+        <h2>Когда было последнее ТО?</h2>
+        <p>Нет данных о выполненных работах. Укажите дату и пробег последнего ТО и отметьте работы по регламенту.</p>
+        <a class="book-link" href="/cars/{{ car.id }}/records/new">Добавить в журнал {{ icon("right") }}</a>
+    </div>
+</section>
+{% endif %}
+
 
 {% if plan.is_default %}
-<div class="callout">{{ icon("shield") }}Модели нет в справочнике — показан общий регламент. Интервалы вашей машины могут отличаться.</div>
+<div class="callout survey-warning">Модели нет в справочнике — показан общий регламент. Интервалы вашей машины могут отличаться.</div>
 {% endif %}
 
 {% if plan.no_rate %}
-<div class="callout">{{ icon("mileage") }}Сроки показаны только по пробегу. Укажите в анкете, сколько вы проезжаете, — посчитаем примерные даты. <a href="/cars/{{ car.id }}/survey/edit">Заполнить анкету</a></div>
+<div class="callout">{{ icon("mileage") }}Для прогноза по пробегу не хватает данных. Укажите в анкете, сколько вы проезжаете, — посчитаем примерные даты. <a href="/cars/{{ car.id }}/survey/edit">Заполнить анкету</a></div>
 {% endif %}
 
 {% if plan.survey_last_service %}
@@ -38,21 +79,37 @@
 <div class="callout">{{ icon("wrench") }}<span>Отметьте в записях журнала, какие работы сделаны, — план станет точнее. <a href="/history">Открыть журнал</a></span></div>
 {% endif %}
 
-<div class="maintenance-grid">
-    {% for work in plan.works %}
-    <article class="feature-card">
-        <div class="service-top">
-            <span class="feature-icon">{{ icon("wrench") }}</span>
-            {{ status_pill(work) }}
+{% set known = plan.works | rejectattr('status', 'equalto', 'no_data') | list %}
+{% set unknown = plan.works | selectattr('status', 'equalto', 'no_data') | list %}
+{% for title, items in [('Дальше по плану', known[1:]), ('Уточните историю', unknown)] if items %}
+<section class="plan-list">
+    <h2>{{ title }}</h2>
+    {% if items == unknown %}<p>Нет данных, рекомендуем проверить сервисную книжку или заказ-наряды.</p>{% endif %}
+    {% for item in items %}
+    <article>
+        <div>
+            <h3>{{ item.title }}</h3>
+            <p>{{ interval_text(item) }}</p>
+            {% if item.last %}<small>{{ last_text(item) }}</small>{% endif %}
         </div>
-        <h3>{{ work.title }}</h3>
-        <p>{{ interval_text(work) }}{% if work.last %}<br>{{ last_text(work) }}{% endif %}</p>
-        <div class="service-due">
-            {{ due_lines(work) }}
+        {% if item.last %}
+        <div class="service-due" data-status="{{ item.status }}">
+            <b>{{ plan_statuses[item.status] }}</b>
+            {{ due_lines(item) }}
         </div>
-        <a class="text-btn" href="{{ work.mark_done_url }}">{{ icon("check") }}Отметить выполненным</a>
+        {% endif %}
+        {% if item.last %}
+        <a class="text-btn" href="{{ item.mark_done_url }}" aria-label="Отметить выполненным — {{ item.title }}">Отметить выполненным</a>
+        {% else %}
+        <div class="past-work">
+            <a class="text-btn" href="/cars/{{ car.id }}/records/new?{{ {'category': item.category, 'title': item.title, 'works': item.code} | urlencode }}" aria-label="Внести прошлую работу — {{ item.title }}">Внести прошлую работу</a>
+            <a href="{{ item.mark_done_url }}" aria-label="Сделано сегодня — {{ item.title }}">Сделано сегодня</a>
+        </div>
+        {% endif %}
     </article>
     {% endfor %}
-</div>
+</section>
+{% endfor %}
+<p class="regulation-note">Регламент ориентировочный, сверяйтесь с сервисной книжкой.</p>
 {% endif %}
 {% endblock %}

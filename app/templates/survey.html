@@ -29,14 +29,12 @@
 {% endmacro %}
 
 {% block content %}
+<div class="survey-quiz">
 <div class="page-heading">
     <div>
         <h1>Анкета об использовании</h1>
-        <p>{{ target_car.make }} {{ target_car.model }}</p>
     </div>
 </div>
-
-<div class="callout">{{ icon("book") }}Ответы помогут в будущем точнее подсказывать сроки ТО и проверки машины. Не больше 15 вопросов, у большинства есть варианты ответа. Любой вопрос можно пропустить, а ответы — изменить позже.</div>
 
 <form class="car-form survey-form" method="post" action="/cars/{{ target_car.id }}/survey/edit">
     {% include "_csrf_field.html" %}
@@ -44,21 +42,38 @@
     <div class="form-error" role="alert">Проверьте поля формы — некоторые заполнены неверно.</div>
     {% endif %}
 
+    <div class="quiz-progress" aria-live="polite" hidden>
+        <span aria-live="polite"></span>
+        <progress aria-label="Прогресс анкеты"></progress>
+    </div>
+    <section class="card quiz-step" data-topic="Пробег" tabindex="-1">
+        <div class="form-field" data-question>
+            <label for="mileage_amount">Сколько километров вы обычно проезжаете?</label>
+            <div class="field-pair">
+                <input id="mileage_amount" name="mileage_amount" placeholder="Например, 1000" type="number" inputmode="numeric" min="0" step="1" value="{{ values.mileage_amount }}">
+                <select name="mileage_period" aria-label="Период">
+                    {% for code, title in mileage_periods.items() %}
+                    <option value="{{ code }}"{% if code == values.mileage_period %} selected{% endif %}>{{ title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <small class="subtext">По этому пробегу мы оценим даты ближайших работ.</small>
+            {{ field_error("mileage") }}
+        </div>
+    </section>
     {% for block in blocks %}
-    <section class="card">
-        <div class="card-heading"><h2>{{ block.title }}</h2></div>
-        <div class="form-grid">
-            {% for q in block.questions %}
+        {% for q in block.questions if q.kind != "mileage" %}
+        <section class="card quiz-step" data-topic="{{ block.title }}" tabindex="-1">
             {% if q.kind == "single" %}
             <div class="form-field" data-question>
-                <label for="{{ q.name }}">{{ q.title }}</label>
+                <label for="{{ q.name }}">{{ q.title }}?</label>
                 {{ select_field(q.name, q.title, q.options) }}
                 {{ field_error(q.name) }}
             </div>
             {% elif q.kind == "long_trips" %}
             <div class="form-field" data-question>
-                <label for="{{ q.name }}">{{ q.title }}</label>
-                <select id="{{ q.name }}" name="{{ q.name }}" hx-get="/cars/{{ target_car.id }}/survey/long-trip" hx-trigger="change" hx-target="#long-trip" hx-include="closest form">
+                <label for="{{ q.name }}">{{ q.title }}?</label>
+                <select id="{{ q.name }}" name="{{ q.name }}" hx-get="/cars/{{ target_car.id }}/survey/long-trip" hx-trigger="change" hx-target="#long-trip" hx-include="#long-trip" hx-sync="this:replace">
                     <option value="">Не выбрано</option>
                     {% for code, title in q.options.items() %}
                     <option value="{{ code }}"{% if code == values[q.name] %} selected{% endif %}>{{ title }}</option>
@@ -66,29 +81,15 @@
                 </select>
                 {{ field_error(q.name) }}
             </div>
-            <div id="long-trip">{% include "_survey_long_trip.html" %}</div>
             {% elif q.kind == "multi" %}
             <fieldset class="form-field full check-group" data-question>
-                <legend>{{ q.title }}</legend>
+                <legend>{{ q.title }}?</legend>
+                <small class="subtext">Можно выбрать несколько вариантов</small>
                 {{ checks(q.name, q.options.items()) }}
             </fieldset>
-            {% elif q.kind == "mileage" %}
-            <div class="form-field" data-question>
-                <label for="mileage_amount">{{ q.title }}, км</label>
-                <div class="field-pair">
-                    <input id="mileage_amount" name="mileage_amount" type="number" inputmode="numeric" min="0" step="1" value="{{ values.mileage_amount }}">
-                    <select name="mileage_period" aria-label="Период">
-                        {% for code, title in mileage_periods.items() %}
-                        <option value="{{ code }}"{% if code == values.mileage_period %} selected{% endif %}>{{ title }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <small class="subtext">Не знаете — оставьте пустым. В месяц получится от 0 до 30 000 км.</small>
-                {{ field_error("mileage") }}
-            </div>
             {% elif q.kind == "last_service" %}
             <fieldset class="form-field full check-group" data-question>
-                <legend>{{ q.title }}</legend>
+                <legend>Когда было последнее ТО?</legend>
                 <div class="form-grid">
                     <div class="form-field">
                         <label for="last_service_date">Дата</label>
@@ -112,7 +113,7 @@
             </fieldset>
             {% elif q.kind == "reminder" %}
             <fieldset class="form-field full check-group" data-question>
-                <legend>{{ q.title }}</legend>
+                <legend>{{ q.title }}?</legend>
                 <div class="form-grid">
                     <div class="form-field">
                         <label for="reminder_km">По пробегу</label>
@@ -127,18 +128,27 @@
                 </div>
             </fieldset>
             {% endif %}
-            {% endfor %}
-        </div>
-    </section>
+        </section>
+        {% if q.kind == "long_trips" %}
+        <div id="long-trip">{% include "_survey_long_trip.html" %}</div>
+        {% endif %}
+        {% endfor %}
     {% endfor %}
 
-    <div class="heading-actions">
-        <button class="primary" type="submit">{{ icon("check") }}Сохранить ответы</button>
+    <div class="quiz-nav" hidden>
+        <button class="secondary" type="button" data-back>Назад</button>
+        <button class="primary" type="button" data-next>Дальше {{ icon("arrow") }}</button>
+    </div>
+    <p class="subtext">Вопрос можно пропустить. Сохраните ответы на любом шаге и дополните их позже.</p>
+    <div class="heading-actions survey-actions">
+        <button class="primary" type="submit">Сохранить ответы</button>
         {% if target_car.survey %}
-        <a class="secondary" href="/cars/{{ target_car.id }}/survey">Отмена</a>
+        <a class="text-btn" href="/cars/{{ target_car.id }}/survey">Отмена</a>
         {% else %}
-        <a class="secondary" href="/">Пропустить</a>
+        <a class="secondary" href="/">Пропустить анкету</a>
         {% endif %}
     </div>
 </form>
+</div>
+<script src="{{ url_for('static', path='js/survey.js') }}?v={{ static_version('js/survey.js') }}" defer></script>
 {% endblock %}

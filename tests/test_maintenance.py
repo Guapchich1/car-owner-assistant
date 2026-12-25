@@ -369,6 +369,7 @@ def test_plan_page_new_user(client, car, today):
 
     assert "Просрочено" not in html
     assert "Нет данных, рекомендуем проверить" in html
+    assert 'class="dial"' not in html
     assert "Регламент ориентировочный, сверяйтесь с сервисной книжкой" in html
     assert "Заполнить анкету" in html
     assert "Замена масла и масляного фильтра" in html
@@ -387,10 +388,16 @@ def test_oil_recalculated_after_record(client, session, car, today):
     html = main_block(client.get("/maintenance").text)
 
     assert f"Делали 01.11.2026 на {format_km(84000)}" in html
-    assert f"Через {format_km(14500)} — на {format_km(99000)}" in html
+    assert f"Срок на {format_km(99000)}" in html
+    assert html.count(format_km(14500)) == 1
+    assert 'class="dial"' in html
+    assert f"Пройдено {format_km(500)} из {format_km(15000)}" in html
     home = client.get("/").text
-    assert f"Замена масла и масляного фильтра — через {format_km(14500)}" in home
-    assert format_km(14500) in home.split('class="stats"', 1)[1]
+    banner = home.split('class="service-banner"', 1)[1].split("</section>", 1)[0]
+    assert "Замена масла и масляного фильтра" in banner
+    assert f"Через {format_km(14500)}" in banner
+    assert f"На {format_km(99000)}" in banner
+    assert home.count(format_km(14500)) == 1
 
 
 def test_unknown_work_code_rejected(client, session, car):
@@ -441,11 +448,32 @@ def test_edit_keeps_works(client, session, car):
     assert 'id="works-touched" name="works_touched" value="1"' in html
 
 
+def test_time_overdue_has_priority_over_remaining_mileage(client, session, car, today):
+    """Запас пробега не должен скрывать истёкший календарный срок."""
+    add_record(
+        session, car, works=["engine_oil"], date=date(2025, 10, 1), mileage=84000
+    )
+    html = main_block(client.get("/maintenance").text)
+    panel = html.split('class="instrument"', 1)[1].split("</section>", 1)[0]
+    assert "Срок по времени истёк" in panel
+    assert "до 01.10.2026" in panel and format_km(99000) in panel
+    assert 'class="dial"' not in panel
+    assert "Осталось по пробегу" not in panel
+
+
 def test_mark_done_opens_prefilled_form(client, session, car, today):
     """«Отметить выполненным» — форма с этой работой, сегодняшней датой и пробегом."""
     html = main_block(client.get("/maintenance").text)
     urls = [part.split('"', 1)[0] for part in html.split('href="')[1:]]
-    mark = next(u for u in urls if "works=engine_oil" in u).replace("&amp;", "&")
+    oil = [u.replace("&amp;", "&") for u in urls if "works=engine_oil" in u]
+    assert len(oil) == 2 and "Сделано сегодня" in html
+    past, mark = oil
+    assert "Внести прошлую работу" in html
+    assert "date=" not in past and "mileage=" not in past
+    past_form = client.get(past)
+    assert past_form.context["values"]["date"] == ""
+    assert past_form.context["values"]["mileage"] == ""
+    assert 'value="engine_oil" checked' in past_form.text
     query = parse_qs(urlparse(mark).query)
 
     assert query["date"] == [TODAY.isoformat()]

@@ -10,8 +10,8 @@
     <input type="hidden" name="document_draft" value="{{ report_review.token }}">
     <div class="form-field">
         <label for="vin">VIN</label>
-        <input id="vin" name="vin" maxlength="17" autocomplete="off" spellcheck="false" value="{{ values.vin }}">
-        {% if errors.vin %}<div class="form-error">{{ errors.vin }}</div>{% endif %}
+        <input id="vin" name="vin" maxlength="17" autocomplete="off" spellcheck="false" value="{{ values.vin }}"{% if errors.vin %} aria-invalid="true" aria-describedby="vin-error"{% endif %}>
+        {% if errors.vin %}<div class="form-error" id="vin-error">{{ errors.vin }}</div>{% endif %}
         <small class="subtext">В отчёте: {{ report_review.report.car_label }}{% if report_review.report.engine_details %} · {{ report_review.report.engine_details }}{% endif %}</small>
     </div>
     {% endif %}
@@ -19,9 +19,16 @@
     <div class="vin-row">
         <div class="form-field">
             <label for="vin">{{ "VIN" if add_mode == "vin" else "VIN (необязательно)" }}</label>
-            <input id="vin" name="vin" maxlength="17" autocomplete="off" spellcheck="false" placeholder="17 символов из СТС или ПТС"{% if add_mode == "vin" %} required autofocus{% endif %} value="{{ values.vin }}">
+            <input id="vin" name="vin" maxlength="17" autocomplete="off" spellcheck="false" placeholder="17 символов из СТС или ПТС"{% if add_mode == "vin" %} required autofocus{% endif %} value="{{ values.vin }}" aria-describedby="vin-status"{% if errors.vin %} aria-invalid="true"{% endif %}>
         </div>
-        <button class="{{ 'primary' if details_hidden else 'secondary' }}" type="button" hx-post="/cars/new/vin" hx-include="closest form" hx-target="#car-details" hx-swap="outerHTML">Заполнить по VIN</button>
+        <button class="{{ 'primary' if details_hidden else 'secondary' }}" type="button" hx-post="/cars/new/vin" hx-include="closest form" hx-target="#car-details" hx-swap="outerHTML"
+                hx-on::after-request="if (event.detail.successful) {
+                    const vin = this.form.elements.vin;
+                    const error = document.getElementById('vin-error');
+                    vin.setAttribute('aria-invalid', String(Boolean(error)));
+                    if (error) vin.focus();
+                    else document.getElementById('brand')?.focus();
+                }">Заполнить по VIN</button>
     </div>
     {% include "_vin_status.html" %}
     {% endif %}

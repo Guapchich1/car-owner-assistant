@@ -241,13 +241,13 @@ def test_report_saves_photos_only_after_confirmation(client, session):
         client, "/cars/new/report", "vehicle_report_photos.pdf", "application/pdf"
     )
     assert preview.status_code == 200
-    assert "Фото из PDF — 2" in preview.text
+    assert 'name="save_photos"' not in preview.text
     assert session.scalar(select(CarPhoto)) is None
 
-    data = report_form(preview)
+    data = report_form(preview, save_photos="1")
     invalid = client.post("/cars/new", data={**data, "year": ""})
     assert invalid.status_code == 422
-    assert "Фото из PDF — 2" in invalid.text
+    assert 'name="save_photos"' not in invalid.text
     assert session.scalar(select(CarPhoto)) is None
 
     saved = client.post("/cars/new", data=data, follow_redirects=False)
@@ -256,7 +256,16 @@ def test_report_saves_photos_only_after_confirmation(client, session):
     photos = session.scalars(select(CarPhoto).order_by(CarPhoto.id)).all()
     assert len(photos) == 2
     assert {photo.car_id for photo in photos} == {car.id}
-    assert f"/cars/{car.id}/photos/{photos[0].id}" in client.get("/").text
+    assert f"/cars/{car.id}/photos/" not in client.get("/").text
+
+
+def test_report_skips_photos_by_default(client, session):
+    preview = upload(
+        client, "/cars/new/report", "vehicle_report_photos.pdf", "application/pdf"
+    )
+    saved = client.post("/cars/new", data=report_form(preview), follow_redirects=False)
+    assert saved.status_code == 303
+    assert session.scalar(select(CarPhoto)) is None
 
 
 def test_report_uses_last_service_mileage_without_an_inspection(client, session):

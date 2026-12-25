@@ -110,11 +110,11 @@ def test_add_record_shows_everywhere(client, session, car):
     history = client.get(response.headers["location"]).text
     assert "Запись сохранена" in history
     assert "Замена масла и фильтра" in history
-    assert "Добавлено вручную" in history
+    assert "Масло и фильтр" in history and "Добавлено вручную" not in history
     assert "Показано записей: 1 из 1" in history
 
     expenses = client.get("/expenses").text
-    assert f"За всё время: {format_money(6500)}" in expenses
+    assert f"<strong>{format_money(6500)}</strong>" in expenses
     assert "Масло и фильтр" in expenses
 
     index = client.get("/").text
@@ -585,6 +585,7 @@ def test_history_sorted_and_filtered(client, session, car):
     assert "<option>2025</option>" in html and "<option>2024</option>" in html
 
     html = client.get("/history", params={"type": "oil"}).text
+    assert 'aria-controls="filters"' in html and "Фильтры (1)" in html
     assert "Показано записей: 2 из 3" in html
     assert "Колодки" not in html
 
@@ -610,7 +611,7 @@ def test_expenses_groups(client, session, car):
 
     html = client.get("/expenses").text
 
-    assert f"За всё время: {format_money(19500)}" in html
+    assert "За всё время" in html and f"<strong>{format_money(19500)}</strong>" in html
     assert html.count('class="expense-bar"') == 2
     assert html.index("Тормоза") < html.index("Масло и фильтр")
 
@@ -618,8 +619,57 @@ def test_expenses_groups(client, session, car):
 def test_expenses_empty(client, car):
     html = client.get("/expenses").text
 
-    assert f"За всё время: {format_money(0)}" in html
+    assert "За всё время" in html and f"<strong>{format_money(0)}</strong>" in html
     assert "Добавьте первую работу с расходом" in html
+
+
+def test_expense_period_and_entries(client, session, car):
+    """Выбранный месяц одинаков для выписки, долей и итога."""
+    day = date(2026, 3, 10)
+    first = add_record(session, car, date=day, category="brakes", amount=3000)
+    add_record(session, car, date=day, category="oil", amount=1000)
+    add_record(session, car, date=day, title="Осмотр", amount=None)
+    add_record(session, car, date=date(2025, 3, 10), title="Старая", amount=500)
+
+    march = client.get("/expenses?month=2026-03")
+    assert march.context["total"] == 4000
+    assert [g["share"] for g in march.context["groups"]] == [75, 25]
+    assert (
+        f'href="/records/{first.id}/edit?origin=expenses&amp;month=2026-03"'
+        in march.text
+    )
+    assert "Учтено 2 из 3" in march.text
+    assert "Осмотр" in march.text and "Цена не указана" in march.text
+    assert "Старая" not in march.text
+    assert client.get("/expenses?month=wrong").context["total"] == 4500
+
+
+def test_expense_period_without_prices(client, session, car):
+    add_record(session, car, date=date(2025, 6, 2), amount=None)
+    response = client.get("/expenses?month=2025-06")
+    assert response.context["groups"] == []
+    assert "Цена не указана" in response.text
+    assert "expense-strip" not in response.text
+    assert "Стоимость работ не указана" in response.text
+    assert f"<strong>{format_money(0)}</strong>" not in response.text
+
+
+def test_cancel_edit_returns_to_expense_row(client, session, car):
+    record = add_record(session, car, date=date(2026, 3, 10))
+    path = f"/records/{record.id}/edit?origin=expenses&month=2026-03"
+    cancel = f'href="/expenses?month=2026-03#entry-{record.id}"'
+    assert cancel in client.get(path).text
+    invalid = client.post(path, data=form(title=""))
+    assert invalid.status_code == 422 and cancel in invalid.text
+    assert f'href="/expenses#entry-{record.id}"' in client.get(path + "x").text
+
+
+def test_manual_record_shows_selected_work_in_summary(client, car):
+    url = f"/cars/{car.id}/records/works"
+    html = client.get(url, params={"title": "Замена масла АКПП"}).text
+    summary = html.split("</summary>")[0]
+    assert "Подобрано для плана ТО" in summary and "Замена масла в АКПП" in summary
+    assert "Ничего не выбрано" in client.get(url).text
 
 
 def test_spent_month_by_moscow_date():
@@ -648,7 +698,7 @@ def test_spent_by_category_skips_empty():
     assert spent_by_category(records) == {"oil": 15, "other": 1}
 
 
-def test_index_tiles_from_db(client, session, car):
+def test_index_summary_from_db(client, session, car):
     today = msk_today()
     add_record(session, car, date=today, mileage=84000, amount=4000, title="Свежая")
     add_record(
@@ -661,12 +711,28 @@ def test_index_tiles_from_db(client, session, car):
     )
 
     html = client.get("/").text
-    stats = html.split('class="stats"', 1)[1].split("</div>\n</div>", 1)[0]
+    stats = html.split('class="book-costs"', 1)[1].split("</dl>", 1)[0]
 
     assert format_money(4000) in stats  # за месяц — только свежая
-    assert "<strong>2</strong>" in stats  # работ в истории
-    assert format_money(13000) in html  # за всё время
-    assert "Свежая" in html and "Старая" in html
+    assert "Все записи (2)" in html
+    assert format_money(13000) in stats  # за всё время
+    journal = html.split('class="timeline"', 1)[1].split("</ol>", 1)[0]
+    assert journal.index("Свежая") < journal.index("Старая")
+
+
+def test_index_distinguishes_unknown_and_zero_cost(client, session, car):
+    """В журнале цена может отсутствовать или быть явно нулевой."""
+    paid = add_record(session, car, title="Шиномонтаж", amount=2300)
+    add_record(session, car, title="По гарантии", amount=0)
+    add_record(session, car, title="Осмотр", amount=None)
+
+    html = client.get("/").text
+    journal = html.split('class="timeline"', 1)[1].split("</ol>", 1)[0]
+    assert journal.count("Цена не указана") == 1
+    assert f"<b>{format_money(0)}</b>" in journal
+    assert f'href="/records/{paid.id}/edit"' in journal
+    comparison = html.split("Сравнить стоимость работ", 1)[1].split("</details>", 1)[0]
+    assert "Осмотр" not in comparison and "Шиномонтаж" in comparison
 
 
 def test_pages_without_car_open(client):

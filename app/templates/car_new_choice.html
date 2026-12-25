@@ -7,31 +7,25 @@
 <div class="page-heading">
     <div>
         <h1>Добавить машину</h1>
-        <p>Выберите, как удобнее указать характеристики автомобиля</p>
     </div>
 </div>
 
 <div class="add-choice">
-    <a class="card add-option add-option-main" href="/cars/new?by=vin">
-        <span class="add-option-badge">Рекомендуем</span>
-        <span class="add-option-icon">{{ icon("bolt") }}</span>
-        <span class="add-option-title">По VIN</span>
-        <span class="add-option-text">Введите 17 символов из СТС или ПТС — марку, модель, поколение, двигатель и год подставим сами. Вам останется проверить данные.</span>
+    <a class="add-option" href="/cars/new?by=vin">
+        <span class="add-option-title">Ввести VIN</span>
+        <span class="add-option-text">Понадобятся 17 символов из СТС или ПТС.</span>
         <span class="add-option-meta">Запросов на сегодня: осталось {{ vin_left }} из {{ vin_limit }}</span>
-        <span class="add-option-action">Ввести VIN {{ icon("arrow") }}</span>
+        <span class="add-option-action">{{ icon("right") }}</span>
     </a>
-    <a class="card add-option" href="/cars/new?by=manual">
-        <span class="add-option-icon">{{ icon("car") }}</span>
-        <span class="add-option-title">Вручную</span>
-        <span class="add-option-text">Выберите машину из справочника по шагам: марка, модель, поколение и двигатель. Подходит, если VIN нет под рукой.</span>
-        <span class="add-option-meta">Без ограничений</span>
-        <span class="add-option-action">Выбрать из справочника {{ icon("arrow") }}</span>
+    <a class="add-option" href="/cars/new?by=manual">
+        <span class="add-option-title">Выбрать вручную</span>
+        <span class="add-option-text">Укажите марку, модель, поколение и двигатель. VIN не потребуется.</span>
+        <span class="add-option-action">{{ icon("right") }}</span>
     </a>
-    <a class="card add-option" href="/cars/new?by=pdf">
-        <span class="add-option-icon">{{ icon("book") }}</span>
+    <a class="add-option" href="/cars/new?by=pdf">
         <span class="add-option-title">Загрузить PDF-отчёт</span>
-        <span class="add-option-text">Заполните карточку по отчёту и выберите события для журнала.</span>
-        <span class="add-option-action">Выбрать PDF {{ icon("arrow") }}</span>
+        <span class="add-option-text">Проверьте найденные данные и выберите события для журнала.</span>
+        <span class="add-option-action">{{ icon("right") }}</span>
     </a>
 </div>
 {% endblock %}

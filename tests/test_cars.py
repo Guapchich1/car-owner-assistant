@@ -44,8 +44,8 @@ def test_index_without_car_invites_to_add(client):
 
     assert "Добавьте машину" in html
     assert 'href="/cars/new"' in html
-    assert 'class="stats"' not in html
-    assert "Машина не добавлена" in html
+    assert 'class="odometer"' not in html and 'class="book-costs"' not in html
+    assert html.count("<img ") == 1 and "Выбрать способ добавления" in html
 
 
 def test_sidebar_without_car_on_every_page(client):
@@ -68,9 +68,9 @@ def test_index_with_car_shows_card_from_db(client, car):
         "2020",
         "84 500 км",
         "26.10.2026 01:30 (МСК)",
-        "/static/img/car.png",
     ):
         assert text in html
+    assert "neutral-car.png" not in html
     assert "Добавьте машину" not in html
     assert "Škoda" not in html
     assert "Пример — заработает" not in html
@@ -92,7 +92,10 @@ def test_sidebar_watch_block_and_footer(client, car, url):
     """Блок «На контроле» без отмеченных работ — «нет данных», подвал говорит правду."""
     html = client.get(url).text
 
-    watch = html.split("На контроле", 1)[1].split("</section>", 1)[0]
+    title = {"/": "Ближайшее ТО", "/maintenance": "Когда было последнее ТО?"}.get(
+        url, "На контроле"
+    )
+    watch = html.split(title, 1)[1].split("</section>", 1)[0]
     assert "Нет данных о выполненных работах" in watch
     assert "status-pill" not in watch
     footer = html.split('<footer class="footer">', 1)[1]
