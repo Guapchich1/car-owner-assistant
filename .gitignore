@@ -9,5 +9,6 @@ __pycache__/
 .pytest_cache/
 .claude/settings.local.json
 data/regulations_full.csv
-data/catalog_full.json
+/docs/regulations_full.csv
+/docs/catalog_full.json
 /docs/[Oo]tcheti/

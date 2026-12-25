@@ -2,7 +2,7 @@
 
 Читает data/regulations_full.csv и создаёт:
 - app/data/catalog.json — выборка популярных моделей (в репозитории);
-- data/catalog_full.json — все модели (не в git).
+- data/catalog_full.json — все модели (в репозитории).
 
 Запуск из папки проекта: python scripts/build_catalog.py
 """

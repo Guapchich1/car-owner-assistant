@@ -43,7 +43,7 @@
   — затем проверить созданный файл в migrations/versions/
 - Пересобрать справочник моделей после изменения data/regulations_full.csv:
   `python scripts/build_catalog.py` — создаёт app/data/catalog.json (выборка,
-  в git) и data/catalog_full.json (все модели, не в git)
+  в git) и data/catalog_full.json (все модели, в git). Исходный CSV остаётся локально.
 - Демо-VIN для показа: `python scripts/seed_demo_vin.py`, затем на сайте
   VIN XTA00000000000000
 - Запустить тесты: `python -m pytest`
