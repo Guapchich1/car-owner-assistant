@@ -1,0 +1,7 @@
+{% set done = trip.checks | length %}
+{% set total = (trip_checks | length) + (trip.custom_checks | length) %}
+<span>Проверено {{ done }} из {{ total }}</span>
+<progress aria-label="Выполнено проверок" value="{{ done }}" max="{{ total }}"></progress>
+{% if refresh_remaining %}
+<a href="#checks" id="trip-remaining" hx-swap-oob="true">Осталось проверить <b>{{ total - done }}</b></a>
+{% endif %}

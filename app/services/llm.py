@@ -16,6 +16,7 @@ from app.models import GEARBOXES, RECORD_SOURCES
 from app.services.documents import DocumentError
 from app.services.maintenance import STATUSES
 from app.services.survey import MULTI_CHOICE, SINGLE_CHOICE
+from app.services.trips import CHECKS
 from app.services.vehicle_reports import SERVICE_EVENTS
 
 _calls = deque()
@@ -419,6 +420,92 @@ def _facts(context, question):
     }
 
 
+def trip_advice(context):
+    """Данные одной поездки. Названия работ берём из регламента, без текста записей."""
+    car, trip, today = context["car"], context["trip"], context["today"]
+    plan = context["plan"]
+    groups = context["groups"]
+    history = [
+        f"{work['title']} — {last.date}, {last.mileage} км"
+        for work in plan["works"]
+        if (last := work["last"])
+    ]
+    due = []
+    for group, label in (
+        ("overdue", "Просрочено"),
+        ("before", "До выезда"),
+        ("during", "В пути"),
+    ):
+        for work in groups[group]:
+            deadlines = []
+            if work["due_km"] is not None:
+                deadlines.append(f"{work['due_km']} км")
+            if work["due_date_time"]:
+                deadlines.append(str(work["due_date_time"]))
+            due.append(f"{label} · {work['title']} — {' или '.join(deadlines)}")
+    data = {
+        "today": str(today),
+        "car": {
+            "model": f"{car.make} {car.model} {car.generation or ''}".strip(),
+            "year": car.year,
+            "age_years": max(0, today.year - car.year),
+            "engine": car.engine,
+            "gearbox": GEARBOXES.get(car.gearbox),
+            "mileage": car.mileage,
+            "mileage_date": str(car.mileage_date),
+        },
+        "trip": {
+            "start": str(trip.start_date),
+            "return": str(trip.return_date) if trip.return_date else None,
+            "distance_km": trip.distance_km,
+            "end_km": context["end_km"],
+            "unchecked": [
+                label for key, label in CHECKS.items() if key not in trip.checks
+            ],
+        },
+        "plan": {
+            "general": plan["is_default"],
+            "due_count": len(due),
+            "due": due,
+            "unknown_count": len(context["unknown"]),
+            "unknown": [w["title"] for w in context["unknown"][:8]],
+        },
+        "history": history,
+    }
+    # При длинном плане в первую очередь сохраняем просроченные работы.
+    while len(json.dumps(data, ensure_ascii=False)) > 6000:
+        if history:
+            history.pop()
+        elif due:
+            due.pop()
+        else:
+            break
+    result = _request(
+        context["user"].id,
+        "Предложи по-русски до четырёх приоритетных проверок машины перед дальней поездкой. "
+        "Учитывай возраст, пробег, историю ТО, расстояние и unchecked (пока без отметки). "
+        "Сначала укажи просроченные работы, сроки до выезда и в пути, если они есть. "
+        "Используй только сроки из plan. general означает общий регламент. "
+        "Список может быть неполным. Отсутствие данных не означает просрочку. "
+        "Если return не указан, календарные сроки в пути не проверены. "
+        "Не ставь диагноз, не гарантируй безопасность, не обсуждай документы. "
+        "Отделяй общие советы от фактов. Не вставляй URL. "
+        'Верни JSON {"text":"ответ до 120 слов", "sources":["trip","plan"]}. '
+        "В sources укажи использованные данные из car, trip, plan, history.",
+        data,
+    )
+    if "text" not in result:
+        return result["error"], None
+    links = {
+        "car": LINKS["car"],
+        "plan": LINKS["plan"],
+        "trip": ("Проверки перед выездом", "#checks"),
+    }
+    if history:
+        links["history"] = LINKS["history"]
+    return _checked_answer(result, links)
+
+
 def answer(context, question):
     """Второе значение — проверенные ссылки или None при ошибке."""
     if not question or len(question) > 600:
@@ -472,12 +559,16 @@ def answer(context, question):
             links.pop(key)
     if context["car"].survey:
         links["survey"] = ("Анкета", f"/cars/{context['car'].id}/survey")
+    specialty = result.get("specialty")
+    if isinstance(specialty, str) and specialty in SPECIALTIES:
+        context["service_query"] = SPECIALTIES[specialty]
+    return _checked_answer(result, links)
+
+
+def _checked_answer(result, links):
     sources = result.get("sources", [])
     if not isinstance(sources, list) or not all(
         isinstance(s, str) and s in links for s in sources
     ):
         return "Не удалось проверить источники ответа.", None
-    specialty = result.get("specialty")
-    if isinstance(specialty, str) and specialty in SPECIALTIES:
-        context["service_query"] = SPECIALTIES[specialty]
     return result["text"].strip(), [links[s] for s in dict.fromkeys(sources)]

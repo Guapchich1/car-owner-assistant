@@ -1,0 +1,19 @@
+{% if budget_hint %}
+<p class="trip-note">{{ budget_hint }}</p>
+{% elif budget %}
+<dl class="trip-costs">
+    {% for label, amount in budget["items"].items() %}
+    <div>
+        <dt>{{ label }}{% if label == "Топливо" %} · {{ budget.liters | number }} л{% endif %}</dt>
+        <dd>{{ amount | money }}</dd>
+    </div>
+    {% endfor %}
+    <div><dt>Плановый бюджет</dt><dd>{{ budget.total | money }}</dd></div>
+</dl>
+{% if completed and trip.expenses is not none %}
+    {% set delta = trip.expenses - budget.total %}
+    <p>{% if delta > 0 %}Потратили на {{ delta | money }} больше плана.
+    {% elif delta < 0 %}Сэкономили {{ (-delta) | money }}.
+    {% else %}Расходы совпали с планом.{% endif %}</p>
+{% endif %}
+{% endif %}

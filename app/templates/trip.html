@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% from "_plan.html" import trip_links, last_text %}
+{% set base = "/cars/" ~ car.id ~ "/trips" %}
+{% set url = base ~ "/" ~ trip.id if trip else base ~ "/new" %}
+{% set completed = trip and trip.completed_on %}
+
+{% block title %}{{ "Итоги поездки" if completed else "Подготовка к поездке" }} — АвтоГид AI{% endblock %}
+
+{% block content %}
+<div class="page-heading">
+    <div>
+        {% if completed %}
+        <h1>Итоги поездки</h1>
+        <p>Выезд {{ trip.start_date | ru_date }} · Возвращение {{ trip.completed_on | ru_date }}</p>
+        {% elif values is defined %}
+        <h1>{{ "Изменить поездку" if trip else "Подготовка к дальней поездке" }}</h1>
+        <p>Укажите показание одометра на сегодня. Перед выездом его можно обновить.</p>
+        {% else %}
+        <h1>Подготовка к дальней поездке</h1>
+        <p>Выезд {{ trip.start_date | ru_date }}{% if trip.return_date %} · Возвращение {{ trip.return_date | ru_date }}{% endif %}</p>
+        {% endif %}
+    </div>
+    {% if values is not defined and not completed %}<a class="secondary" href="{{ url }}/edit">Изменить поездку</a>{% endif %}
+</div>
+{% if values is defined %}
+    {% if errors.limit or (not trip and car.active_trips | length >= 2) %}
+    <p class="form-error" role="alert">{{ errors.limit or "Уже сохранены две поездки. Завершите или удалите одну из них." }}</p>
+    {{ trip_links(car) }}
+    {% else %}
+    <form class="car-form" action="{{ url }}{{ '/edit' if trip else '' }}" method="post">
+        {% include "_csrf_field.html" %}
+        <div class="form-grid">
+            {% for key, label, kind in [
+                ('start_date', 'Дата выезда', 'date'),
+                ('return_date', 'Дата возвращения (необязательно)', 'date'),
+                ('distance_km', 'Расстояние за всю поездку, км', 'number'),
+                ('mileage', 'Текущий пробег, км', 'number')
+            ] %}
+            <div class="form-field">
+                <label for="{{ key }}">{{ label }}</label>
+                <input id="{{ key }}" name="{{ key }}" type="{{ kind }}" value="{{ values[key] }}"
+                       {% if key != 'return_date' %}required{% endif %}
+                       {% if kind == 'number' %}inputmode="numeric" min="{{ 1 if key == 'distance_km' else 0 }}" step="1"{% endif %}
+                       {% if errors[key] %}aria-invalid="true" aria-describedby="{{ key }}-error"{% endif %}>
+                {% if errors[key] %}<div class="form-error" id="{{ key }}-error" role="alert">{{ errors[key] }}</div>{% endif %}
+                {% if key == "distance_km" %}<small class="subtext">Включите обратный путь.</small>{% endif %}
+                {% if key == "mileage" %}<small class="subtext">В карточке {{ car.mileage | km }}. При сохранении обновим пробег машины и расчёт всех её поездок.</small>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        <details class="trip-budget" id="budget"{% if budget_open %} open{% endif %}>
+            <summary>Рассчитать бюджет (необязательно)</summary>
+            <p class="trip-note">Заполните нужные статьи расходов. Для расчёта топлива укажите расход и цену литра.</p>
+            <div class="form-grid" hx-post="{{ base }}/budget" hx-target="#budget-preview"
+                 hx-trigger="input delay:350ms, input from:#distance_km delay:350ms" hx-sync="this:replace">
+                {% for key, label in budget_fields.items() %}
+                <div class="form-field">
+                    <label for="{{ key }}">{{ label }}</label>
+                    <input type="text" inputmode="decimal" id="{{ key }}" name="{{ key }}" value="{{ values.get(key, '') }}"
+                           {% if errors[key] %}aria-invalid="true" aria-describedby="{{ key }}-error"{% endif %}>
+                    {% if errors[key] %}<div class="form-error" id="{{ key }}-error" role="alert">{{ errors[key] }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            <div id="budget-preview" aria-live="polite">{% include "_trip_budget.html" %}</div>
+        </details>
+        <p>Расстояние поездки не прибавится к фактическому пробегу машины.</p>
+        <div class="heading-actions">
+            <button type="submit" class="primary">{{ "Сохранить изменения" if trip else "Сохранить и проверить ТО" }}</button>
+            <a class="secondary" href="{{ url if trip else '/#trips' }}">Отмена</a>
+        </div>
+    </form>
+    {% endif %}
+{% else %}
+    {% if completed %}
+    <dl class="trip-summary">
+        <div><dt>Планировали</dt><dd>{{ trip.distance_km | km }}</dd></div>
+        <div><dt>Проехали</dt><dd>{{ actual_km | km }}</dd></div>
+        <div><dt>Расходы за поездку</dt><dd>{{ trip.expenses | money if trip.expenses is not none else "Не указаны" }}</dd></div>
+    </dl>
+    <p class="trip-note">
+        Показания одометра {{ trip.start_km | km }} → {{ trip.end_km | km }}.
+        {% set difference = actual_km - trip.distance_km %}
+        {% if difference %}На {{ difference | abs | km }} {{ "больше" if difference > 0 else "меньше" }}, чем планировали.
+        {% else %}Расстояние совпало с планом.{% endif %}
+    </p>
+    {% include "_trip_budget.html" %}
+    <details class="trip-archive">
+        <summary>Перед выездом проверено {{ trip.checks | length }} из {{ saved_checks | length }}</summary>
+        <ul>
+            {% for key, label in saved_checks.items() %}
+            <li>{{ label }} — {{ "проверено" if key in trip.checks else "без отметки" }}</li>
+            {% endfor %}
+        </ul>
+    </details>
+    {% else %}
+    <dl class="trip-summary">
+        <div><dt>Текущий пробег</dt><dd>{{ car.mileage | km }}</dd></div>
+        <div><dt>Туда и обратно</dt><dd>{{ trip.distance_km | km }}</dd></div>
+        <div><dt>Пробег после поездки</dt><dd>{{ end_km | km }}</dd></div>
+    </dl>
+    <nav class="trip-readiness" aria-label="Что осталось перед поездкой">
+        <a href="#checks" id="trip-remaining">Осталось проверить <b>{{ (trip_checks | length) + (trip.custom_checks | length) - (trip.checks | length) }}</b></a>
+        {% for code, label in [('overdue', 'Просрочено'), ('before', 'ТО до выезда'), ('during', 'ТО в пути')] %}
+        {% if groups[code] %}<a href="#trip-{{ code }}">{{ label }} <b>{{ groups[code] | length }}</b></a>{% endif %}
+        {% endfor %}
+        {% if unknown %}<a href="#trip-unknown">Без данных <b>{{ unknown | length }}</b></a>{% endif %}
+    </nav>
+    <p class="trip-note">
+        {% if car.mileage != trip.mileage %}При сохранении было {{ trip.mileage | km }}. Расчёт обновлён по карточке машины.{% endif %}
+        До выезда пробег не прогнозируем. <a href="{{ url }}/edit#mileage">Уточнить пробег перед выездом</a>
+        {% if trip.start_date > today %}За неделю и за день до выезда напомним о поездке на главной и в плане ТО.{% endif %}
+    </p>
+    {% if not trip.return_date %}
+    <p class="callout">Календарные сроки в пути не проверены. <a href="{{ url }}/edit#return_date">Указать дату возвращения</a></p>
+    {% endif %}
+    {% if plan.is_default %}<p class="callout">Для машины применён общий регламент. Сверьте интервалы с сервисной книжкой.</p>{% endif %}
+
+    <div class="trip-layout">
+        <div>
+            {% for code, title in [('overdue', 'Уже просрочено'), ('before', 'До выезда'), ('during', 'В пути')] if groups[code] %}
+            <section class="plan-list trip-group" id="trip-{{ code }}" data-group="{{ code }}">
+                <h2>{{ title }}</h2>
+                {% for work in groups[code] %}
+                <article>
+                    <div>
+                        <h3>{{ work.title }}</h3>
+                        <p>{{ last_text(work) }}</p>
+                    </div>
+                    <div class="service-due">
+                        {% if work.due_km is not none %}
+                        <span>По пробегу — {{ work.due_km | km }}</span>
+                        <small>{% if work.km_left > 0 %}Через {{ work.km_left | km }}{% elif work.km_left < 0 %}Перепробег {{ (-work.km_left) | km }}{% else %}Срок наступил{% endif %}</small>
+                        {% endif %}
+                        {% if work.due_date_time %}<span>По дате — {{ work.due_date_time | ru_date }}</span>{% endif %}
+                    </div>
+                    <a class="book-link" href="{{ work.mark_done_url }}" aria-label="Внести в журнал — {{ work.title }}">Внести в журнал</a>
+                </article>
+                {% endfor %}
+            </section>
+            {% endfor %}
+            {% if not has_due and unknown | length < plan.works | length %}
+            <h2>По известным срокам ТО до конца поездки не требуется</h2>
+            {% endif %}
+            {% if unknown or not plan.works %}
+            <section class="trip-unknown" id="trip-unknown">
+                <h2>Уточните историю обслуживания</h2>
+                <p>Недостаточно данных для расчёта сроков. Отметьте выполненные работы в журнале.</p>
+                {% if unknown %}
+                <details>
+                    <summary>Работы без данных ({{ unknown | length }})</summary>
+                    <ul>{% for work in unknown %}<li>{{ work.title }}</li>{% endfor %}</ul>
+                </details>
+                {% endif %}
+                <a class="book-link" href="/history">Открыть журнал →</a>
+            </section>
+            {% endif %}
+        </div>
+        <section class="trip-checklist" id="checks">
+            <h2>Проверки перед выездом</h2>
+            <div id="trip-progress" aria-live="polite">{% include "_trip_checks.html" %}</div>
+            <form method="post" action="{{ url }}/checks" hx-post="{{ url }}/checks"
+                  hx-target="#trip-progress" hx-trigger="change, submit" hx-sync="this:queue last"
+                  hx-on::after-request="this.querySelector('.form-error').hidden = event.detail.successful">
+                {% include "_csrf_field.html" %}
+                {% for key, label in trip_checks.items() %}
+                <label><input type="checkbox" name="checked" value="{{ key }}"{% if key in trip.checks %} checked{% endif %}>{{ label }}</label>
+                {% endfor %}
+                {% for key, label in trip.custom_checks.items() %}
+                <div class="trip-own">
+                    <label><input type="checkbox" name="checked" value="{{ key }}"{% if key in trip.checks %} checked{% endif %}>{{ label }}</label>
+                    <button class="text-btn" type="submit" form="remove-check" name="key" value="{{ key }}" aria-label="Удалить пункт «{{ label }}»">Удалить</button>
+                </div>
+                {% endfor %}
+                <div class="form-error" role="alert" hidden>Не удалось сохранить отметки. <button class="text-btn">Повторить</button></div>
+                <noscript><button class="secondary">Сохранить отметки</button></noscript>
+            </form>
+            <form method="post" id="remove-check" action="{{ url }}/checks/remove">
+                {% include "_csrf_field.html" %}
+            </form>
+            <form method="post" action="{{ url }}/checks/add#own-check" class="trip-add-check">
+                {% include "_csrf_field.html" %}
+                <label for="own-check">Свой пункт</label>
+                <input type="text" name="title" id="own-check" required maxlength="120" placeholder="Например, взять насос" value="{{ check_title or '' }}"{% if check_error %} aria-invalid="true" autofocus{% endif %}>
+                <button class="secondary">Добавить</button>
+                {% if check_error %}<div class="form-error" role="alert">{{ check_error }}</div>{% endif %}
+            </form>
+            <p>Список рекомендательный. Сверьтесь с руководством автомобиля. Отметки не меняют план ТО.</p>
+        </section>
+    </div>
+
+    <section class="trip-advice" id="trip-advice" aria-live="polite">
+        <h2>Советы Колёсыча</h2>
+        {% if ai_configured %}
+        <p class="trip-note">По кнопке {{ "отправим в облако" if ai_cloud else "передадим локальной модели" }} характеристики машины, пробег, сроки и расстояние поездки, данные о ТО и стандартных проверках. VIN, личные пункты и бюджет не передаём.</p>
+        {% if advice %}
+            {% if advice_links is none %}<p class="form-error" role="alert">{{ advice }}</p>
+            {% else %}
+            <div class="trip-answer">{{ advice }}</div>
+            {% for label, href in advice_links %}<a class="book-link" href="{{ href }}">{{ label }}</a> {% endfor %}
+            <p class="trip-note">ИИ может ошибаться. Сверьте рекомендации с руководством автомобиля.</p>
+            {% endif %}
+        {% endif %}
+        <form method="post" action="{{ url }}/advice#trip-advice" hx-post="{{ url }}/advice"
+              hx-target="#trip-advice" hx-select="#trip-advice" hx-swap="outerHTML" hx-disabled-elt="find button">
+            {% include "_csrf_field.html" %}
+            <button type="submit" class="secondary"><span>{{ "Спросить ещё раз" if advice else "Что проверить перед выездом?" }}</span><span class="chat-wait">Сверяю с планом ТО…</span></button>
+        </form>
+        {% else %}
+        <p class="trip-note">Колёсыч не настроен. План ТО и список проверок доступны без него.</p>
+        {% endif %}
+    </section>
+    <section class="trip-budget">
+        <h2>Бюджет поездки</h2>
+        {% include "_trip_budget.html" %}
+        <a class="book-link" href="{{ url }}/edit#budget">{{ "Изменить бюджет" if budget else "Рассчитать расходы" }} →</a>
+    </section>
+    {% if trip.start_date <= today %}
+    <details class="trip-finish" id="finish"{% if finish_errors %} open{% endif %}>
+        <summary>Завершить поездку</summary>
+        <p>Сверьте оба показания одометра. Итоги и список проверок сохранятся в истории, освободится место для следующей поездки.</p>
+        {% set result = finish_values or {'start_km': trip.mileage, 'completed_on': today, 'end_km': '', 'expenses': ''} %}
+        <form method="post" action="{{ url }}/complete#finish">
+            {% include "_csrf_field.html" %}
+            <div class="form-grid">
+                {% for name, label in [('completed_on', 'Дата возвращения'), ('expenses', 'Расходы за поездку, ₽ (необязательно)'), ('start_km', 'Одометр при выезде, км'), ('end_km', 'Одометр по возвращении, км')] %}
+                <div class="form-field">
+                    <label for="{{ name }}">{{ label }}</label>
+                    <input id="{{ name }}" name="{{ name }}" value="{{ result[name] }}"
+                        {% if name == 'completed_on' %}type="date" min="{{ trip.start_date }}" max="{{ today }}" required
+                        {% elif name == 'expenses' %}type="text" inputmode="decimal"
+                        {% else %}type="number" inputmode="numeric" min="0" max="2000000" required{% endif %}>
+                    {% if finish_errors and finish_errors[name] %}<div class="form-error" role="alert">{{ finish_errors[name] }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            <label class="trip-update"><input type="checkbox" name="update_car" value="1"{% if result.update_car %} checked{% endif %}>Обновить пробег машины по возвращении сегодня</label>
+            {% if finish_errors and finish_errors.update_car %}<div class="form-error" role="alert">{{ finish_errors.update_car }}</div>{% endif %}
+            <small>Расходы сохранятся только в итогах поездки. Записей в журнале обслуживания не появится.</small>
+            <button type="submit" class="primary">Сохранить итоги</button>
+        </form>
+    </details>
+    {% else %}
+    <p class="trip-note">Завершить поездку и сохранить итоги можно с {{ trip.start_date | ru_date }}.</p>
+    {% endif %}
+    {% endif %}
+    {{ trip_links(car, trip) }}
+    <form method="post" action="{{ url }}/delete" onsubmit="return confirm('Удалить поездку и все её отметки?')">
+        {% include "_csrf_field.html" %}
+        <button class="danger">Удалить поездку</button>
+    </form>
+{% endif %}
+{% endblock %}

@@ -36,6 +36,7 @@ from app.services.records import (
     user_record,
 )
 from app.services.survey import car_mismatch_warnings
+from app.services.trips import CHECKS
 from app.services.users import (
     SESSION_COOKIE,
     LoginRequired,
@@ -132,6 +133,7 @@ def static_version(path: str) -> int:
 
 templates.env.filters["km"] = format_km
 templates.env.filters["money"] = format_money
+templates.env.filters["number"] = format_number
 templates.env.filters["ru_date"] = format_date
 templates.env.filters["msk_datetime"] = format_msk_datetime
 templates.env.globals["gearboxes"] = GEARBOXES
@@ -139,6 +141,7 @@ templates.env.globals["record_sources"] = RECORD_SOURCES
 templates.env.globals["work_types"] = WORK_TYPES
 templates.env.globals["static_version"] = static_version
 templates.env.globals["plan_statuses"] = STATUSES
+templates.env.globals["trip_checks"] = CHECKS
 
 
 def page_context(

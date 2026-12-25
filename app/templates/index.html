@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_plan.html" import due_short %}
+{% from "_plan.html" import due_short, trip_links, trip_reminders %}
 {% from "_icons.html" import car_drawing %}
 {% set gearbox = (gearboxes.get(car.gearbox) or "Не указана") if car else "" %}
 {% set months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"] %}
@@ -48,6 +48,7 @@
     {% include "_mileage_prompt.html" %}
     {% endif %}
 
+    {{ trip_reminders(car, today) }}
     {% set work = next_work %}
     <section class="service-banner" data-status="{{ work.status if work else 'no_data' }}">
         <div>
@@ -141,6 +142,8 @@
                 </details>
                 {% endif %}
             </section>
+
+            {{ trip_links(car) }}
 
             {% set following = upcoming_works[1:] %}
             {% if work and oil and oil not in upcoming_works %}

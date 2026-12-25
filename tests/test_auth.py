@@ -47,6 +47,18 @@ CAR_URLS = [
     ("POST", "/cars/{car_id}/mileage"),
     ("POST", "/cars/{car_id}/mileage/confirm"),
     ("POST", "/cars/{car_id}/mileage/later"),
+    ("GET", "/cars/{car_id}/trips/new"),
+    ("POST", "/cars/{car_id}/trips/new"),
+    ("POST", "/cars/{car_id}/trips/budget"),
+    ("POST", "/cars/{car_id}/trips/{trip_id}/advice"),
+    ("GET", "/cars/{car_id}/trips/{trip_id}"),
+    ("GET", "/cars/{car_id}/trips/{trip_id}/edit"),
+    ("POST", "/cars/{car_id}/trips/{trip_id}/edit"),
+    ("POST", "/cars/{car_id}/trips/{trip_id}/checks"),
+    ("POST", "/cars/{car_id}/trips/{trip_id}/checks/add"),
+    ("POST", "/cars/{car_id}/trips/{trip_id}/checks/remove"),
+    ("POST", "/cars/{car_id}/trips/{trip_id}/complete"),
+    ("POST", "/cars/{car_id}/trips/{trip_id}/delete"),
 ]
 # Все адреса с номером записи журнала — так же, как CAR_URLS
 RECORD_URLS = [
@@ -86,7 +98,7 @@ def app_routes():
 
 
 def fill_path(path, car_id=1):
-    return path.replace("{car_id}", str(car_id)).replace("{photo_id}", "1")
+    return path.format(car_id=car_id, photo_id=1, trip_id=1, record_id=1)
 
 
 def page_token(client, url):
