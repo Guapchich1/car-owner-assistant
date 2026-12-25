@@ -4,7 +4,7 @@ import pytest
 
 from app.models import CATEGORIES
 from app.services import catalog
-from scripts.build_catalog import MIN_YEAR_TO, SELECTION, WORK_CODES
+from scripts.build_catalog import FULL_PATH, MIN_YEAR_TO, SELECTION, WORK_CODES, select
 
 
 def work(code, km, months=None, category="other"):
@@ -169,7 +169,7 @@ def test_result_does_not_change_catalog():
     assert catalog.default_regulation()[0]["interval_km"] != 1
 
 
-# Проверка выборки app/data/catalog.json
+# Проверка справочников из репозитория
 
 
 @pytest.fixture(scope="module")
@@ -178,10 +178,24 @@ def sample():
         return json.load(f)
 
 
-def all_works(sample):
-    """Все работы выборки вместе с общим регламентом."""
-    yield from sample["default_regulation"]
-    for models in sample["brands"].values():
+@pytest.fixture(scope="module")
+def full_catalog():
+    return json.loads(FULL_PATH.read_text(encoding="utf-8"))
+
+
+def test_full_catalog_matches_sample(full_catalog, sample):
+    """Оба файла собраны из одной таблицы, в полном есть дополнительные модели."""
+    brands = full_catalog["brands"]
+    assert len(brands) == 48
+    assert sum(len(models) for models in brands.values()) == 331
+    assert select(brands) == sample["brands"]
+    assert full_catalog["default_regulation"] == sample["default_regulation"]
+
+
+def all_works(data):
+    """Все работы справочника вместе с общим регламентом."""
+    yield from data["default_regulation"]
+    for models in data["brands"].values():
         for generations in models.values():
             for generation in generations:
                 for group in generation["engine_groups"]:
@@ -211,10 +225,10 @@ def test_sample_generations(sample):
             assert group["works"]
 
 
-def test_sample_works(sample):
+def test_catalog_works(full_catalog):
     """Коды из таблицы кодов, категории из CATEGORIES, интервалы положительные."""
     codes = set(WORK_CODES.values())
-    for w in all_works(sample):
+    for w in all_works(full_catalog):
         assert w["code"] in codes
         assert WORK_CODES[w["title"]] == w["code"]
         assert w["category"] in CATEGORIES
