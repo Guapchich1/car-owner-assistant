@@ -1,7 +1,9 @@
 import hashlib
 import logging
 import re
+from collections import deque
 from datetime import date, timedelta
+from unittest.mock import MagicMock
 from urllib.parse import unquote
 
 import pytest
@@ -12,6 +14,7 @@ from sqlalchemy import select
 from app.main import app
 from app.models import Car, CarSurvey, ServiceRecord, User, UserSession
 from app.routers import auth, cars
+from app.services import users
 from app.services.users import (
     SESSION_COOKIE,
     csrf_token_for,
@@ -70,7 +73,7 @@ CAR_FORM = {
     "title": "Чужая работа",
     "amount": "1",
 }
-OPEN_URLS = ("/login", "/register")
+OPEN_URLS = ("/login", "/register", "/forgot-password")
 
 
 def app_routes():
@@ -215,23 +218,111 @@ def test_register_error_stands_at_field_and_keeps_username(anon_client):
     assert "от 8 до 128 символов" in field
 
 
-# --- Вход ---
+# --- Заявка на восстановление доступа ---
 
 
-def test_forgot_password_opens_support_email(anon_client):
-    """Ссылка доступна и после ошибки входа. Данные формы в письмо не попадают."""
+@pytest.fixture
+def recovery_smtp(monkeypatch):
+    monkeypatch.setattr(users, "_recovery_requests", deque())
+    monkeypatch.setenv("RECOVERY_GMAIL_APP_PASSWORD", "test-secret")
+    smtp = MagicMock()
+    monkeypatch.setattr(users.smtplib, "SMTP_SSL", smtp)
+    return smtp
+
+
+def recover(client, username="driver", email="driver+car@example.org", **extra):
+    data = {
+        "username": username,
+        "email": email,
+        "csrf_token": page_token(client, "/forgot-password"),
+        **extra,
+    }
+    return client.post("/forgot-password", data=data)
+
+
+def test_forgot_password_opens_site_form(anon_client):
     for response in (
         anon_client.get("/login"),
         login(anon_client, "driver", "неверный-пароль"),
     ):
-        link = re.search(
-            r'href="(mailto:[^"]+)"[^>]*>Забыли пароль\?</a>', response.text
-        )
-        assert link
-        assert (
-            unquote(link[1])
-            == "mailto:arseniysvi1@gmail.com?subject=Восстановление пароля"
-        )
+        assert 'href="/forgot-password">Забыли пароль?' in response.text
+        assert "mailto:" not in response.text
+    html = anon_client.get("/forgot-password").text
+    assert 'method="post" action="/forgot-password"' in html
+    assert 'name="username"' in html and 'name="email"' in html
+    assert 'type="password"' not in html
+    assert "arseniysvi1@gmail.com" not in html
+
+
+@pytest.mark.parametrize("username", ["driver", "unknown"])
+def test_recovery_only_contacts_support(
+    anon_client, user, session, recovery_smtp, username
+):
+    original_hash = user.password_hash
+    response = recover(anon_client, username, password=PASSWORD, to="other@example.org")
+    assert response.history[0].status_code == 303
+    assert "Заявка отправлена" in response.text
+    assert "Заявка отправлена" in anon_client.get(response.url).text
+    assert SESSION_COOKIE not in anon_client.cookies
+    session.refresh(user)
+    assert user.password_hash == original_hash
+
+    smtp = recovery_smtp.return_value.__enter__.return_value
+    smtp.login.assert_called_once_with("arseniysvi1@gmail.com", "test-secret")
+    smtp.send_message.assert_called_once()
+    message = smtp.send_message.call_args.args[0]
+    assert message["To"] == message["From"] == "arseniysvi1@gmail.com"
+    assert message["Reply-To"] == "driver+car@example.org"
+    assert f"Логин: {username}" in message.get_content()
+    assert PASSWORD not in message.get_content()
+    assert "other@example.org" not in str(message)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"username": "x"},
+        {"email": "driver"},
+        {"email": "a@b.ru\r\nBcc: other@example.org"},
+        {"email": "a@b.ru,other@example.org"},
+    ],
+)
+def test_recovery_checks_fields(anon_client, recovery_smtp, fields):
+    response = recover(anon_client, **fields)
+    assert response.status_code == 422
+    recovery_smtp.assert_not_called()
+
+
+def test_recovery_without_configuration(anon_client, recovery_smtp, monkeypatch):
+    monkeypatch.delenv("RECOVERY_GMAIL_APP_PASSWORD")
+    response = recover(anon_client)
+    assert response.status_code == 503
+    assert "Не удалось отправить заявку" in response.text
+    recovery_smtp.assert_not_called()
+
+
+def test_recovery_smtp_error(anon_client, recovery_smtp, caplog):
+    recovery_smtp.side_effect = OSError("test-secret")
+    response = recover(anon_client)
+    assert response.status_code == 503
+    assert "Заявка отправлена" not in response.text
+    assert 'value="driver+car@example.org"' in response.text
+    assert "test-secret" not in response.text + caplog.text
+
+
+def test_recovery_limits_repeats(anon_client, recovery_smtp, monkeypatch):
+    monkeypatch.setattr(users, "monotonic", lambda: 10)
+    assert recover(anon_client).status_code == 200
+    assert recover(anon_client, "DRIVER").status_code == 429
+    assert recover(anon_client, "second").status_code == 200
+    assert recover(anon_client, "third").status_code == 200
+    assert recover(anon_client, "fourth").status_code == 429
+    assert recovery_smtp.call_count == 3
+    monkeypatch.setattr(users, "monotonic", lambda: 610)
+    assert recover(anon_client).status_code == 200
+
+
+# --- Вход ---
 
 
 def test_login_opens_session(anon_client, user):
@@ -275,7 +366,7 @@ def test_wrong_password_and_unknown_user_look_the_same(anon_client, user):
 @pytest.mark.parametrize("url", OPEN_URLS)
 @pytest.mark.parametrize("method", ["get", "post"])
 def test_signed_in_user_goes_home(client, session, method, url):
-    """Вошедшему /login и /register не нужны — на главную, ничего не меняется."""
+    """Вошедшему открытые формы не нужны — на главную, ничего не меняется."""
     response = client.request(
         method,
         url,
@@ -406,7 +497,7 @@ def test_routes_are_found():
 
 @pytest.mark.parametrize("method, path", protected_routes())
 def test_every_page_requires_login(anon_client, method, path):
-    """Любой адрес, кроме /login и /register, без входа ведёт на /login."""
+    """Любой защищённый адрес без входа ведёт на /login."""
     response = anon_client.request(method, fill_path(path), follow_redirects=False)
 
     assert response.status_code == 303

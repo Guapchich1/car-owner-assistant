@@ -9,6 +9,9 @@
 {% elif request.url.path == "/register" %}
 <p class="auth-switch">Форма регистрации устарела.</p>
 <a class="primary" href="/register">Открыть регистрацию</a>
+{% elif request.url.path == "/forgot-password" %}
+<p class="auth-switch">Форма устарела. Заявка не отправлена.</p>
+<a class="primary" href="/forgot-password">Открыть форму восстановления</a>
 {% else %}
 <p class="auth-switch">Изменения не сохранены. Обновите страницу и повторите действие.</p>
 <a class="primary" href="/">На главную</a>

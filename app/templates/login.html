@@ -15,8 +15,7 @@
         <input id="password" name="password" type="password" autocomplete="current-password" required>
     </div>
     <button class="primary" type="submit">Войти</button>
-    <a class="secondary" href="mailto:arseniysvi1@gmail.com?subject={{ 'Восстановление пароля' | urlencode }}"
-       title="Написать в поддержку по электронной почте">Забыли пароль?</a>
+    <a class="secondary" href="/forgot-password">Забыли пароль?</a>
 </form>
 <p class="auth-switch">Ещё нет аккаунта? <a href="/register">Зарегистрироваться</a></p>
 {% endblock %}
