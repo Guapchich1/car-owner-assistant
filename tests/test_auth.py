@@ -218,6 +218,22 @@ def test_register_error_stands_at_field_and_keeps_username(anon_client):
 # --- Вход ---
 
 
+def test_forgot_password_opens_support_email(anon_client):
+    """Ссылка доступна и после ошибки входа. Данные формы в письмо не попадают."""
+    for response in (
+        anon_client.get("/login"),
+        login(anon_client, "driver", "неверный-пароль"),
+    ):
+        link = re.search(
+            r'href="(mailto:[^"]+)"[^>]*>Забыли пароль\?</a>', response.text
+        )
+        assert link
+        assert (
+            unquote(link[1])
+            == "mailto:arseniysvi1@gmail.com?subject=Восстановление пароля"
+        )
+
+
 def test_login_opens_session(anon_client, user):
     response = login(anon_client, "driver", TEST_PASSWORD)
 
