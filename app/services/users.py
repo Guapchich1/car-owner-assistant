@@ -2,9 +2,17 @@
 
 import hashlib
 import hmac
+import logging
+import os
 import re
 import secrets
+import smtplib
+import ssl
+from collections import deque
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
+from threading import Lock
+from time import monotonic
 from urllib.parse import urlsplit
 
 from pwdlib import PasswordHash
@@ -17,13 +25,21 @@ SESSION_COOKIE = "session_token"
 SESSION_DAYS = 30
 SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
 
-# CSRF-токен страниц /login и /register, где сессии ещё нет
+# CSRF-токен форм до входа, где сессии ещё нет
 PRE_LOGIN_CSRF_COOKIE = "csrf_pre"
 PRE_LOGIN_CSRF_MAX_AGE = 24 * 60 * 60
 
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
 USERNAME_PATTERN = re.compile(r"[A-Za-z0-9_]{3,30}")
+SUPPORT_EMAIL = "arseniysvi1@gmail.com"
+EMAIL_PATTERN = re.compile(
+    r"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@"
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",
+    re.ASCII | re.IGNORECASE,
+)
+_recovery_requests: deque[tuple[float, str, str]] = deque()
+_recovery_lock = Lock()
 
 _hasher = PasswordHash.recommended()
 # Проверяем по нему пароль, если логина нет: ответ занимает столько же времени,
@@ -53,6 +69,67 @@ def find_user(session: Session, username: str) -> User | None:
 
 def is_valid_username(username: str) -> bool:
     return USERNAME_PATTERN.fullmatch(username) is not None
+
+
+def valid_reply_email(email: str) -> bool:
+    """Один адрес для ответа, без отображаемого имени и дополнительных заголовков."""
+    return (
+        len(email) <= 254
+        and len(email.partition("@")[0]) <= 64
+        and EMAIL_PATTERN.fullmatch(email) is not None
+    )
+
+
+def reserve_recovery_request(ip: str, username: str) -> bool:
+    """За 10 минут на процесс допускаем 30 заявок, с одного IP — 3.
+    Повторную заявку на тот же логин принимаем через минуту.
+    """
+    username = username.lower()
+    with _recovery_lock:
+        now = monotonic()
+        while _recovery_requests and _recovery_requests[0][0] <= now - 600:
+            _recovery_requests.popleft()
+        if len(_recovery_requests) >= 30:
+            return False
+        if sum(addr == ip for _, addr, _ in _recovery_requests) >= 3:
+            return False
+        if any(
+            name == username and timestamp > now - 60
+            for timestamp, _, name in _recovery_requests
+        ):
+            return False
+        _recovery_requests.append((now, ip, username))
+        return True
+
+
+def send_recovery_request(username: str, email: str) -> bool:
+    """Передаёт заявку только в поддержку. Логин и адрес указаны со слов заявителя."""
+    password = os.getenv("RECOVERY_GMAIL_APP_PASSWORD", "").replace(" ", "")
+    if not password:
+        logging.getLogger(__name__).warning("Не задан RECOVERY_GMAIL_APP_PASSWORD")
+        return False
+    message = EmailMessage()
+    message["From"] = SUPPORT_EMAIL
+    message["To"] = SUPPORT_EMAIL
+    message["Reply-To"] = email
+    message["Subject"] = "АвтоГид AI — восстановление пароля"
+    message.set_content(
+        f"Логин: {username}\nПочта для ответа: {email}\n\n"
+        "Адрес для ответа не подтверждён. Перед восстановлением доступа "
+        "проверьте, что заявитель владеет аккаунтом."
+    )
+    try:
+        with smtplib.SMTP_SSL(
+            "smtp.gmail.com", 465, timeout=10, context=ssl.create_default_context()
+        ) as smtp:
+            smtp.login(SUPPORT_EMAIL, password)
+            smtp.send_message(message)
+    except (OSError, UnicodeError) as exc:
+        logging.getLogger(__name__).warning(
+            "Не удалось отправить заявку на восстановление (%s)", type(exc).__name__
+        )
+        return False
+    return True
 
 
 def validate_registration(

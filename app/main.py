@@ -25,8 +25,8 @@ app = FastAPI(
 )
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
-# Без входа открыты только /register, /login и /static. Каждый POST здесь проверяет
-# CSRF-токен; у /login и /register, где сессии ещё нет, проверка своя (routers/auth.py)
+# До входа открыты формы из auth.router и /static. У форм без сессии своя
+# проверка CSRF-токена (routers/auth.py).
 PROTECTED = [Depends(get_current_user), Depends(verify_csrf)]
 app.include_router(auth.router)
 app.include_router(auth.protected_router, dependencies=PROTECTED)

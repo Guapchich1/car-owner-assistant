@@ -1,4 +1,4 @@
-"""Регистрация, вход и выход."""
+"""Регистрация, вход, заявка на восстановление доступа и выход."""
 
 from typing import Annotated
 
@@ -16,14 +16,18 @@ from app.services.users import (
     authenticate,
     end_session,
     hash_password,
+    is_valid_username,
     new_pre_login_csrf_token,
+    reserve_recovery_request,
     safe_next,
+    send_recovery_request,
     start_session,
     tokens_match,
+    valid_reply_email,
     validate_registration,
 )
 
-# Открыт без входа: /register и /login
+# Формы до входа
 router = APIRouter()
 # Подключается в app/main.py с проверкой входа и CSRF-токена
 protected_router = APIRouter()
@@ -38,7 +42,7 @@ TAKEN_USERNAME_ERROR = "Этот логин уже занят"
 def render_auth_page(
     request: Request, template: str, context: dict, status_code: int = 200
 ) -> HTMLResponse:
-    """Страница входа или регистрации с токеном в скрытом поле и в cookie.
+    """Страница до входа с токеном в скрытом поле и в cookie.
 
     Выданную cookie не заменяем: иначе форма в другой вкладке получит 403.
     """
@@ -146,6 +150,44 @@ def login(
     token = start_session(session, user)
     session.commit()
     return signed_in_redirect(token, safe_next(next))
+
+
+@router.get("/forgot-password", response_class=HTMLResponse)
+def recovery_form(request: Request, session: DbSession, sent: bool = False) -> Response:
+    if optional_user(request, session):
+        return RedirectResponse("/", status_code=303)
+    return render_auth_page(request, "forgot_password.html", {"sent": sent})
+
+
+@router.post("/forgot-password", response_class=HTMLResponse)
+def request_recovery(
+    request: Request,
+    session: DbSession,
+    username: FormField = "",
+    email: FormField = "",
+    csrf_token: FormField = "",
+) -> Response:
+    """Заявка на ручную проверку. Существование аккаунта не проверяем."""
+    if optional_user(request, session):
+        return RedirectResponse("/", status_code=303)
+    check_pre_login_csrf(request, csrf_token)
+    username = username.strip()
+    email = email.strip()
+    ip = request.client.host if request.client else ""
+    if not is_valid_username(username):
+        status, error = 422, "Логин — от 3 до 30 символов: латиница, цифры и _"
+    elif not valid_reply_email(email):
+        status, error = 422, "Укажите корректную почту для ответа."
+    elif not reserve_recovery_request(ip, username):
+        status, error = 429, "Слишком много заявок. Попробуйте позже."
+    elif not send_recovery_request(username, email):
+        status, error = 503, "Не удалось отправить заявку. Попробуйте позже."
+    else:
+        return RedirectResponse("/forgot-password?sent=1", status_code=303)
+    context = {"username": username, "email": email, "error": error}
+    return render_auth_page(
+        request, "forgot_password.html", context, status_code=status
+    )
 
 
 @protected_router.post("/logout")
