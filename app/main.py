@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 # Переменные, уже заданные в окружении, .env не перезаписывает
 load_dotenv()
 
-from app.routers import auth, cars, pages, records, survey
+from app.routers import auth, cars, pages, records, survey, trips
 from app.routers.pages import get_current_user, templates, verify_csrf
 from app.services.users import LoginRequired
 
@@ -34,6 +34,7 @@ app.include_router(pages.router, dependencies=PROTECTED)
 app.include_router(cars.router, dependencies=PROTECTED)
 app.include_router(survey.router, dependencies=PROTECTED)
 app.include_router(records.router, dependencies=PROTECTED)
+app.include_router(trips.router, dependencies=PROTECTED)
 
 
 def is_htmx(request: Request) -> bool:

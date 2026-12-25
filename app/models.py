@@ -1,5 +1,5 @@
 """Таблицы базы данных: пользователи, машины, журнал работ, показания пробега,
-анкета и VIN."""
+анкета, поездки и VIN."""
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -287,6 +287,53 @@ class Car(Base):
         back_populates="car",
         cascade="all, delete-orphan",
         order_by="[MileageReading.date, MileageReading.id]",
+    )
+    trips: Mapped[list["Trip"]] = relationship(
+        cascade="all, delete-orphan", order_by="[Trip.start_date, Trip.id]"
+    )
+
+    @property
+    def active_trips(self) -> list["Trip"]:
+        return [trip for trip in self.trips if trip.completed_on is None]
+
+
+class Trip(Base):
+    """Подготовка к поездке. Пробег при сохранении не включает саму поездку."""
+
+    __tablename__ = "trips"
+    __table_args__ = (
+        # У завершённых поездок slot = NULL. Уникальность действует только для активных.
+        CheckConstraint("slot IN (1, 2)", name="ck_trips_slot"),
+        CheckConstraint(
+            "(slot IS NOT NULL AND completed_on IS NULL AND start_km IS NULL AND end_km IS NULL) OR "
+            "(slot IS NULL AND completed_on IS NOT NULL AND completed_on >= start_date "
+            "AND start_km IS NOT NULL AND end_km IS NOT NULL AND start_km >= 0 AND end_km >= start_km)",
+            name="ck_trips_completion",
+        ),
+        UniqueConstraint("car_id", "slot", name="uq_trips_car_slot"),
+        CheckConstraint("distance_km > 0", name="ck_trips_distance"),
+        CheckConstraint("mileage >= 0", name="ck_trips_mileage"),
+        CheckConstraint("return_date >= start_date", name="ck_trips_dates"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    car_id: Mapped[int] = mapped_column(ForeignKey("cars.id", ondelete="CASCADE"))
+    slot: Mapped[int | None]
+    start_date: Mapped[date]
+    return_date: Mapped[date | None]
+    distance_km: Mapped[int]
+    mileage: Mapped[int]
+    checks: Mapped[list[str]] = mapped_column(JSON, default=list)
+    custom_checks: Mapped[dict[str, str]] = mapped_column(
+        JSON, default=dict, server_default="{}"
+    )
+    completed_on: Mapped[date | None]
+    start_km: Mapped[int | None]
+    end_km: Mapped[int | None]
+    expenses: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    budget: Mapped[dict[str, str]] = mapped_column(
+        JSON, default=dict, server_default="{}"
     )
 
 

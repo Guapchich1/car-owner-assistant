@@ -538,6 +538,40 @@ def test_migration_0008_preserves_records_and_allows_unknown_amount(db_url):
     engine.dispose()
 
 
+def test_trip_history_preserves_active_trips(db_url):
+    config = Config(ROOT / "alembic.ini")
+    config.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(config, "0012")
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO cars (id, make, model, year, mileage, mileage_date) "
+                "VALUES (1, 'Lada', 'Granta', 2020, 84500, '2026-11-19')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO trips (car_id, slot, start_date, distance_km, mileage, checks) "
+                "VALUES (1, 1, '2026-12-01', 2500, 84500, :checks), "
+                "(1, 2, '2026-12-12', 500, 84500, '[]')"
+            ),
+            {"checks": '["tires"]'},
+        )
+    command.upgrade(config, "0014")
+    with engine.connect() as conn:
+        assert conn.scalars(text("SELECT budget FROM trips")).all() == ["{}", "{}"]
+        assert conn.execute(
+            text(
+                "SELECT slot, distance_km, checks, custom_checks, completed_on FROM trips ORDER BY id"
+            )
+        ).all() == [(1, 2500, '["tires"]', "{}", None), (2, 500, "[]", "{}", None)]
+    command.downgrade(config, "0012")
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM trips")) == 2
+    engine.dispose()
+
+
 def test_migrated_schema_matches_models(db_url):
     """После миграций модели и база совпадают: новой миграции не требуется."""
     config = Config(ROOT / "alembic.ini")
@@ -564,6 +598,7 @@ def test_migrations_create_tables(db_url):
         "vin_decodes",
         "vin_requests",
         "mileage_readings",
+        "trips",
     } <= tables
     columns = {c["name"] for c in inspect(engine).get_columns("cars")}
     assert {"generation", "gearbox", "owner_id"} <= columns

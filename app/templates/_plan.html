@@ -1,5 +1,46 @@
 {# Подписи работы плана ТО: статус, когда делали и срок. Работа — из app/services/maintenance.py. #}
 
+{% macro trip_reminders(car, today) %}
+{% for item in car.active_trips %}
+    {% set days = (item.start_date - today).days %}
+    {% if days in [7, 1] %}
+    {% set remaining = (trip_checks | length) + (item.custom_checks | length) - (item.checks | length) %}
+    <div class="callout">
+        <strong>Выезд {{ "завтра" if days == 1 else "через неделю" }}, {{ item.start_date | ru_date }} · {{ item.distance_km | km }}</strong>
+        {% if remaining %}Осталось проверить {{ remaining }} из {{ (trip_checks | length) + (item.custom_checks | length) }}.{% else %}Все пункты отмечены.{% endif %}
+        <a href="/cars/{{ car.id }}/trips/{{ item.id }}">Сверить пробег и план ТО →</a>
+    </div>
+    {% endif %}
+{% endfor %}
+{% endmacro %}
+
+{% macro trip_links(car, current=none) %}
+{% set active = car.active_trips %}
+{% set history = car.trips | selectattr('completed_on') | sort(attribute='completed_on', reverse=true) %}
+<nav class="trip-links" id="trips" aria-label="Подготовка к поездкам">
+    {% for item in active if item != current %}
+    <a href="/cars/{{ car.id }}/trips/{{ item.id }}">
+        <strong>Поездка {{ item.start_date | ru_date }}</strong>
+        <span>{{ item.distance_km | km }} · Проверено {{ item.checks | length }} из {{ (trip_checks | length) + (item.custom_checks | length) }}</span>
+    </a>
+    {% endfor %}
+    {% if active | length < 2 %}
+    <a class="book-link" href="/cars/{{ car.id }}/trips/new">{{ "Добавить вторую поездку" if active else "Подготовиться к поездке" }} →</a>
+    {% endif %}
+    {% if history %}
+    <details class="trip-history">
+        <summary>История поездок ({{ history | length }})</summary>
+        {% for item in history %}
+        <a href="/cars/{{ car.id }}/trips/{{ item.id }}">
+            <strong>{{ item.start_date | ru_date }} — {{ item.completed_on | ru_date }}</strong>
+            <span>{{ (item.end_km - item.start_km) | km }}{% if item.expenses is not none %} · {{ item.expenses | money }}{% endif %}</span>
+        </a>
+        {% endfor %}
+    </details>
+    {% endif %}
+</nav>
+{% endmacro %}
+
 {% macro interval_text(work) -%}
 {%- set parts = [] -%}
 {%- if work.interval_km %}{% set _ = parts.append("каждые " ~ (work.interval_km | km)) %}{% endif -%}
