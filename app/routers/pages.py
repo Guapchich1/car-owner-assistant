@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models import GEARBOXES, RECORD_SOURCES, User, msk_today
+from app.services import llm
 from app.services.cars import NBSP, format_km, format_number, get_car, to_msk
 from app.services.maintenance import (
     STATUSES,
@@ -147,6 +148,8 @@ def page_context(
     records = car_records(car)
     context = {
         "active_nav": active_nav,
+        "ai_cloud": llm.provider() == "cloud",
+        "ai_configured": llm.configured(),
         "user": user,
         "car": car,
         "records": records,
@@ -249,13 +252,19 @@ def history(
         if (
             type == "all"
             or r.category == type
-            or any(item["category"] == type for item in r.work_items or [])
+            or any(
+                not item.get("kind") and item["category"] == type
+                for item in r.work_items or []
+            )
         )
         and (year == "all" or str(r.date.year) == year)
         and (
             query in r.title.lower()
             or query in (r.service or "").lower()
-            or any(query in item["title"].lower() for item in r.work_items or [])
+            or any(
+                query in item["title"].lower() or query in item.get("sku", "").lower()
+                for item in r.work_items or []
+            )
         )
     ]
     saved_record = user_record(session, user, saved) if saved else None

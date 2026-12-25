@@ -24,6 +24,16 @@ TEST_PASSWORD_HASH = hash_password(TEST_PASSWORD)
 
 
 @pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch):
+    from app.services import llm
+
+    monkeypatch.delenv("KOLESYCH_PROVIDER", raising=False)
+    monkeypatch.setenv("CLOUDRU_API_KEY", "fake-cloud-key")
+    monkeypatch.setattr(llm, "_calls", llm.deque())
+    monkeypatch.setattr(llm, "OpenAI", lambda **kwargs: pytest.fail("Запрос к модели"))
+
+
+@pytest.fixture(autouse=True)
 def no_real_apipoint(monkeypatch):
     """В тестах настоящих запросов к apipoint нет: запрос валит тест.
 

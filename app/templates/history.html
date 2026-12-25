@@ -78,16 +78,31 @@
                     <strong>{{ r.title }}</strong><small>{{ work_types[r.category] }} · {{ record_sources[r.source] }}</small>
                     {% if r.source == "work_order" and (r.work_items or r.note) %}
                     <details class="record-work-details">
-                        <summary>Список работ</summary>
+                        <summary>Список работ{% if r.work_items and r.work_items|selectattr('kind','defined')|list %} и материалов{% endif %}</summary>
                         {% if r.work_items %}
                         <ul>
-                            {% for item in r.work_items %}
+                            {% for item in r.work_items if not item.kind %}
                             <li>
                                 {{ item.title }}{% if item.amount_cents is not none %} — {{ (item.amount_cents / 100) | money }}{% endif %}
                                 <small>{{ work_types[item.category] }}</small>
                             </li>
                             {% endfor %}
                         </ul>
+                        {% for kind, label in [('part','Запчасти'), ('consumable','Расходники'), ('material','Материалы'), ('discount','Скидка')] %}
+                        {% set rows = r.work_items | selectattr('kind','defined') | selectattr('kind','equalto',kind) | list %}
+                        {% if rows %}
+                        <strong>{{ label }}</strong>
+                        <ul>
+                            {% for item in rows %}
+                            <li>
+                                {% if kind != 'discount' %}{{ item.title }}{% if item.sku %} · арт. {{ item.sku }}{% endif %}
+                                {% if item.quantity %} · {{ item.quantity }}{% if item.unit_cents is not none %} × {{ (item.unit_cents / 100) | money }}{% endif %}{% endif %} — {% endif %}
+                                {{ (item.amount_cents / 100) | money if item.amount_cents is not none else "Цена не указана" }}
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% endif %}
+                        {% endfor %}
                         {% endif %}
                         {% if r.note %}<div>{{ r.note }}</div>{% endif %}
                     </details>

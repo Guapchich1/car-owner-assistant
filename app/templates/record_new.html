@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 
 {% block title %}Добавить запись — АвтоГид AI{% endblock %}
 
@@ -7,16 +8,22 @@
     <div>
         <h1>{{ "Черновик заказ-наряда" if document_draft else "Добавить запись" }}</h1>
         {% if document_draft %}
-        <p>Совпадения с регламентом отмечены автоматически. Проверьте данные визита и поправьте галочки перед сохранением.</p>
-        <p>VIN в заказ-наряде {{ order_vin }}</p>
-        {% else %}
-        <p>Работа, пробег и стоимость — для журнала и расходов</p>
+        <p>Сверьте с оригиналом жёлтые поля и <a href="#record-works">отметки ТО</a>.</p>
+        {% if order_vin %}<p>VIN в заказ-наряде {{ order_vin }}</p>
+        {% else %}<p class="callout survey-warning">VIN не распознан. Проверьте, что выбрана нужная машина.</p>{% endif %}
+        {% if values.review_message %}<p class="callout survey-warning" role="status">{{ values.review_message }}</p>{% endif %}
+        {% for warning in values.warnings %}
+        <p class="callout survey-warning" role="status">При распознавании · {{ warning }}</p>
+        {% endfor %}
+        <script src="{{ url_for('static', path='js/document-review.js') }}?v={{ static_version('js/document-review.js') }}" defer></script>
+        {% elif values.works and not values.date and not errors %}
+        <p>Укажите дату и пробег на момент выполнения работы.</p>
         {% endif %}
     </div>
 </div>
 
 {% if order_vin_mismatch %}
-<div class="callout survey-warning" role="status">
+<div class="callout survey-warning" role="status" id="vin-conflict">
     VIN в заказ-наряде не совпадает с VIN выбранной машины. При сохранении запись попадёт в журнал {{ car.make }} {{ car.model }}.
 </div>
 {% endif %}

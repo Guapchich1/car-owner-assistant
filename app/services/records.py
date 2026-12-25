@@ -3,7 +3,7 @@
 import re
 from collections.abc import Iterable
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,6 +16,7 @@ MAX_TITLE = 200
 MAX_SERVICE = 200
 MAX_NOTE = 2000
 MAX_WORK_ITEMS = 20
+MATERIAL_KINDS = {"part": "Запчасть", "consumable": "Расходник", "material": "Материал"}
 
 # Поля формы записи: добавление и изменение. Кроме них — список галочек works
 FORM_FIELDS = ("date", "mileage", "category", "title", "amount", "service", "note")
@@ -181,6 +182,80 @@ def _validate_work_items(items: list[dict], errors: dict[str, str]) -> list[dict
     return result
 
 
+def material_cost_cents(quantity: str, unit_cents: int) -> int:
+    """Стоимость всей позиции, округлённая до копейки после умножения."""
+    return int((Decimal(quantity) * unit_cents).quantize(1, rounding=ROUND_HALF_UP))
+
+
+def _validate_supplies(values, errors):
+    rows = values.get("materials", [])
+    if len(rows) > MAX_WORK_ITEMS:
+        errors["materials"] = "Слишком много строк материалов."
+        return []
+    result = []
+    for index, row in enumerate(rows, 1):
+        title = row["title"].strip()
+        quantity = row["quantity"].strip().replace(",", ".")
+        if (
+            not title
+            or len(title) > MAX_TITLE
+            or len(row["sku"]) > 64
+            or row["kind"] not in MATERIAL_KINDS
+            or (
+                quantity
+                and (
+                    not re.fullmatch(r"\d{1,6}(?:\.\d{1,3})?", quantity)
+                    or Decimal(quantity) <= 0
+                )
+            )
+        ):
+            errors["materials"] = f"Проверьте материал в строке {index}."
+            return []
+        item = {
+            "title": title,
+            "kind": row["kind"],
+            "sku": row["sku"].strip(),
+            "quantity": quantity,
+            "category": "other",
+        }
+        for field, key in (("unit_price", "unit_cents"), ("price", "amount_cents")):
+            price = row[field].strip().replace(",", ".")
+            if price and (
+                not re.fullmatch(r"\d{1,9}(?:\.\d{1,2})?", price)
+                or Decimal(price) > MAX_AMOUNT
+            ):
+                errors["materials"] = f"Проверьте цену материала в строке {index}."
+                return []
+            item[key] = int(Decimal(price) * 100) if price else None
+        # Указанная вручную сумма может уже включать скидку на позицию.
+        if quantity and item["unit_cents"] is not None and item["amount_cents"] is None:
+            amount = material_cost_cents(quantity, item["unit_cents"])
+            if amount > MAX_AMOUNT * 100:
+                errors["materials"] = (
+                    f"Слишком большая сумма материала в строке {index}."
+                )
+                return []
+            item["amount_cents"] = amount
+        result.append(item)
+    discount = values.get("discount", "").strip().replace(",", ".")
+    if discount:
+        if (
+            not re.fullmatch(r"\d{1,9}(?:\.\d{1,2})?", discount)
+            or Decimal(discount) > MAX_AMOUNT
+        ):
+            errors["materials"] = "Проверьте сумму скидки."
+            return []
+        result.append(
+            {
+                "kind": "discount",
+                "title": "Скидка",
+                "category": "other",
+                "amount_cents": int(Decimal(discount) * 100),
+            }
+        )
+    return result
+
+
 def validate_record_form(
     values: dict[str, str],
     car: Car,
@@ -260,6 +335,8 @@ def validate_record_form(
         if "work_items" in values
         else None
     )
+    if work_items is not None:
+        work_items.extend(_validate_supplies(values, errors))
 
     if errors:
         return {}, errors

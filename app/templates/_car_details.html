@@ -29,6 +29,7 @@
         {% endif %}
         <div class="form-field">
             <label for="gearbox">Коробка передач</label>
+            {% if report_review and not values.gearbox %}<small class="subtext">В отчёте нет точных данных. Выберите коробку вручную.</small>{% endif %}
             <select id="gearbox" name="gearbox" required>
                 <option value="">Выберите коробку</option>
                 {% for code, title in gearboxes.items() %}
@@ -41,6 +42,7 @@
     {% if report_review and report_review.report.events %}
     <div class="form-field" role="group" aria-labelledby="report-events-title">
         <span class="check-title" id="report-events-title">События обслуживания из отчёта</span>
+        <small class="subtext">В журнал попадут только отмеченные события.</small>
         {% if errors.events %}<p class="form-error" role="alert">{{ errors.events }}</p>{% endif %}
         <div class="check-options">
         {% for event in report_review.report.events %}
@@ -50,6 +52,7 @@
             </label>
         {% endfor %}
         </div>
+        <output class="event-count">Выбрано для журнала — <span data-event-count>{{ report_review.selected | length }}</span></output>
     </div>
     {% endif %}
     <div class="heading-actions">

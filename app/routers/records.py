@@ -1,5 +1,6 @@
 """Журнал работ: добавление, изменение и удаление записи, обновление пробега машины."""
 
+import re
 from hashlib import sha256
 from itertools import zip_longest
 from typing import Annotated
@@ -19,14 +20,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Car, ServiceRecord, User
+from app.models import Car, ServiceRecord, User, msk_today
 from app.routers.cars import FormField, TargetCar
 from app.routers.pages import CurrentUser, DbSession, page_context, templates
+from app.services import llm
 from app.services.documents import (
     JPEG_SIGNATURE,
+    MAX_DRAFT,
     PNG_SIGNATURE,
     DocumentError,
     load_draft,
+    order_images,
     read_upload,
     sign_draft,
 )
@@ -38,9 +42,11 @@ from app.services.maintenance import (
 )
 from app.services.mileage import set_mileage
 from app.services.records import (
+    MATERIAL_KINDS,
     MAX_NOTE,
     MAX_SERVICE,
     MAX_TITLE,
+    MAX_WORK_ITEMS,
     offers_mileage_update,
     user_record,
     validate_record_form,
@@ -49,7 +55,11 @@ from app.services.records import (
 )
 from app.services.users import SESSION_COOKIE
 from app.services.vin import normalize_vin
-from app.services.work_orders import legacy_work_items, read_work_order
+from app.services.work_orders import (
+    legacy_work_items,
+    order_warnings,
+    parse_model_order,
+)
 
 router = APIRouter()
 
@@ -92,6 +102,18 @@ def works_context(car: Car, checked: list[str], touched: bool) -> dict:
     }
 
 
+def order_hints(items):
+    hints = {}
+    for index, item in enumerate(items, 1):
+        title = item["title"].lower()
+        if "свеч" in title and re.search(r"\bс\s*/\s*у\b", title):
+            code = "glow_plugs" if "накал" in title else "spark_plugs"
+            hints[code] = (
+                f"Строка {index} · Снятие и установка. Отметьте, если свечи заменили."
+            )
+    return hints
+
+
 def render_record_form(
     request: Request,
     session: Session,
@@ -109,15 +131,22 @@ def render_record_form(
 ) -> HTMLResponse:
     context = page_context("history", session, user)
     car = record.car if record else context["car"]
+    cancel_url = "/history"
     context.update(
+        cancel_url=cancel_url,
         values=values,
         errors=errors,
         form_action=form_action,
         record=record,
         max_title=MAX_TITLE,
+        max_work_items=MAX_WORK_ITEMS,
+        material_kinds=MATERIAL_KINDS,
         max_service=MAX_SERVICE,
         max_note=MAX_NOTE,
         document_draft=document_draft,
+        order_hints=order_hints(values.get("work_items") or [])
+        if document_draft
+        else {},
         order_vin=order_vin,
         order_suggestions_url=order_suggestions_url,
         order_vin_mismatch=bool(
@@ -144,7 +173,8 @@ def order_upload_page(
     context = page_context("history", session, user)
     context.update(
         title="Загрузить заказ-наряд",
-        hint=f"Выберите заказ-наряд для {car.make} {car.model}. Для PDF нужен текстовый слой.",
+        is_order=True,
+        hint=f"Выберите заказ-наряд для {car.make} {car.model}. Подойдут фото, скан или PDF.",
         file_type="PNG, JPEG или PDF",
         accept="image/png,.png,image/jpeg,.jpg,.jpeg,application/pdf,.pdf",
         upload_url=f"/cars/{car.id}/records/order",
@@ -170,22 +200,43 @@ def preview_order(
     user: CurrentUser,
     car: TargetCar,
     document: Annotated[UploadFile | None, File()] = None,
+    recognition: FormField = "",
 ) -> HTMLResponse:
     try:
         content = read_upload(
             document, (PNG_SIGNATURE, JPEG_SIGNATURE, b"%PDF-"), "PNG, JPEG или PDF"
         )
-        vin, values = read_work_order(content)
+        if recognition != "cloud":
+            raise DocumentError(
+                "Для распознавания подтвердите отправку заказ-наряда в Cloud.ru."
+            )
+        result = llm.extract_order(user.id, order_images(content))
+        vin, values = parse_model_order(result)
     except DocumentError as exc:
         return order_upload_page(request, session, user, car, str(exc))
+    values["warnings"] = order_warnings(values, car.records, msk_today())
     items = values["work_items"]
     values["works"] = matching_order_works(car, [item["title"] for item in items])
     draft = sign_draft(
-        {"vin": vin, "hash": sha256(content).hexdigest(), "work_items": items},
+        {
+            "vin": vin,
+            "hash": sha256(content).hexdigest(),
+            "work_items": items,
+            "materials": values.get("materials", []),
+            "discount": values.get("discount", ""),
+        },
         request.cookies[SESSION_COOKIE],
         f"work-order:{car.id}",
     )
     values["work_items"] = work_item_form_values(items)
+    if len(draft) > MAX_DRAFT:
+        return order_upload_page(
+            request,
+            session,
+            user,
+            car,
+            "Слишком много данных для черновика. Оставьте только страницы с работами и материалами.",
+        )
     return render_record_form(
         request,
         session,
@@ -232,15 +283,74 @@ def order_items_form(
         return work_item_form_values(items)
     return [
         {"title": title, "category": category, "price": price}
-        for title, category, price, _ in zip_longest(
-            titles or [], categories or [], prices or [], items, fillvalue=""
+        for title, category, price in zip_longest(
+            titles or [], categories or [], prices or [], fillvalue=""
         )
     ]
 
 
+def supply_form(
+    supplies_present: FormField = "",
+    material_titles: FormList = None,
+    material_kinds: FormList = None,
+    material_skus: FormList = None,
+    material_quantities: FormList = None,
+    material_units: FormList = None,
+    material_prices: FormList = None,
+    discount: FormField = "",
+):
+    if not supplies_present and not material_titles:
+        return None
+    rows = [
+        {
+            "title": title,
+            "kind": kind,
+            "sku": sku,
+            "quantity": quantity,
+            "unit_price": unit,
+            "price": price,
+        }
+        for title, kind, sku, quantity, unit, price in zip_longest(
+            material_titles or [],
+            material_kinds or [],
+            material_skus or [],
+            material_quantities or [],
+            material_units or [],
+            material_prices or [],
+            fillvalue="",
+        )
+    ]
+    return {"materials": rows, "discount": discount}
+
+
+Supplies = Annotated[dict | None, Depends(supply_form)]
+
+
+def saved_supplies(record):
+    def price(cents):
+        return "" if cents is None else f"{cents // 100}.{cents % 100:02d}"
+
+    materials = []
+    discount = ""
+    for item in record.work_items or []:
+        if item.get("kind") == "discount":
+            discount = price(item["amount_cents"])
+        elif item.get("kind") in MATERIAL_KINDS:
+            materials.append(
+                {k: item[k] for k in ("kind", "title", "sku", "quantity")}
+                | {
+                    "price": price(item["amount_cents"]),
+                    "unit_price": price(item["unit_cents"]),
+                }
+            )
+    return {"materials": materials, "discount": discount}
+
+
 def record_order_items(record: ServiceRecord) -> list[dict]:
     if record.source == "work_order":
-        return record.work_items or legacy_work_items(record.note or "")
+        return [
+            i for i in record.work_items or [] if not i.get("kind")
+        ] or legacy_work_items(record.note or "")
     return []
 
 
@@ -275,6 +385,17 @@ def new_record(
     )
 
 
+@router.post("/cars/{car_id}/records/works", response_class=HTMLResponse)
+def rematch_order(request: Request, car: TargetCar, item_titles: FormList = None):
+    """По явному запросу заново подбираем работы из исправленных строк."""
+    titles = (item_titles or [])[:MAX_WORK_ITEMS]
+    context = works_context(car, matching_order_works(car, titles), True)
+    context.update(
+        document_draft=True, order_hints=order_hints([{"title": t} for t in titles])
+    )
+    return templates.TemplateResponse(request, "_record_works.html", context)
+
+
 @router.get("/cars/{car_id}/records/works", response_class=HTMLResponse)
 def record_works(
     request: Request,
@@ -303,6 +424,7 @@ def create_record(
     session: DbSession,
     user: CurrentUser,
     car: TargetCar,
+    supplies: Supplies,
     date: FormField = "",
     mileage: FormField = "",
     category: FormField = "",
@@ -330,6 +452,13 @@ def create_record(
         except DocumentError as exc:
             return order_upload_page(request, session, user, car, str(exc))
         order_vin = order["vin"]
+        values.update(
+            supplies
+            or {
+                "materials": order.get("materials", []),
+                "discount": order.get("discount", ""),
+            }
+        )
         values["work_items"] = order_items_form(
             order["work_items"], item_titles, item_categories, item_prices
         )
@@ -395,6 +524,7 @@ def edit_record(
     items = record_order_items(record)
     suggestions_url = ""
     if items:
+        values.update(saved_supplies(record))
         values["work_items"] = work_item_form_values(items)
         if not record.work_items:
             values["note"] = ""
@@ -423,6 +553,7 @@ def update_record(
     session: DbSession,
     user: CurrentUser,
     record: TargetRecord,
+    supplies: Supplies,
     date: FormField = "",
     mileage: FormField = "",
     category: FormField = "",
@@ -439,6 +570,7 @@ def update_record(
     """Сохраняет изменения. Источник записи не меняется."""
     values = record_values(date, mileage, category, title, amount, service, note, works)
     if items := record_order_items(record):
+        values.update(supplies or saved_supplies(record))
         values["work_items"] = order_items_form(
             items, item_titles, item_categories, item_prices
         )

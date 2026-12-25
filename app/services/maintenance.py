@@ -144,20 +144,42 @@ def suggest_works(title: str, codes: list[str]) -> list[str]:
 
 
 def matching_order_works(car: Car, titles: list[str]) -> list[str]:
-    """Отмечает только точные работы регламента машины из списка заказ-наряда."""
-
-    def normalized(title: str) -> tuple[str, ...]:
-        return tuple(re.findall(r"\w+", _norm(title)))
-
-    titles_normalized = {normalized(title) for title in titles}
-    return [
-        work["code"]
-        for work in car_regulation(car)["works"]
-        if any(
-            normalized(title) in titles_normalized
-            for title in (work["title"], *ORDER_WORK_ALIASES.get(work["code"], ()))
-        )
-    ]
+    """В заказ-наряде нужна выполненная операция, одного названия детали мало."""
+    works = car_regulation(car)["works"]
+    codes = [w["code"] for w in works]
+    matches = set()
+    for title in titles:
+        text = " ".join(re.findall(r"\w+", _norm(title)))
+        if re.search(
+            r"\b(не|без|отказ\w*|рекоменд\w*|осмотр\w*|проверк\w*|проверить|"
+            r"диагност\w*|долив\w*|треб\w*|планируется|к замене)\b",
+            text,
+        ):
+            continue
+        for work in works:
+            code = work["code"]
+            names = (work["title"], *ORDER_WORK_ALIASES.get(code, ()))
+            if any(text == " ".join(re.findall(r"\w+", _norm(n))) for n in names):
+                matches.add(code)
+        if not re.search(r"\b(замена|заменен[аыо]?|зам)\b", text):
+            continue
+        if re.search(r"\b(atf|атф)\b", text) and "atf" in codes:
+            matches.add("atf")
+        for code in suggest_works(text, codes):
+            if code in {"engine_oil", "atf", "mtf"} and not re.search(
+                r"\b(масло|масла|масел|жидкости|жидкость)\b", text
+            ):
+                continue
+            if code == "engine_oil" and not re.search(r"\bмасл[ао]\b", text):
+                continue
+            if code.endswith("_filter") and "фильтр" not in text:
+                continue
+            if code == "timing_chain" and "грм" not in text:
+                continue
+            if code == "power_steering_fluid" and not _has(text, "жидк", "масл"):
+                continue
+            matches.add(code)
+    return [code for code in codes if code in matches]
 
 
 def _last_done(code: str, records: list[ServiceRecord]) -> ServiceRecord | None:

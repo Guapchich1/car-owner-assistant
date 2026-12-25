@@ -43,6 +43,7 @@ CAR_URLS = [
     ("GET", "/cars/{car_id}/records/order"),
     ("POST", "/cars/{car_id}/records/order"),
     ("GET", "/cars/{car_id}/records/works"),
+    ("POST", "/cars/{car_id}/records/works"),
     ("POST", "/cars/{car_id}/mileage"),
     ("POST", "/cars/{car_id}/mileage/confirm"),
     ("POST", "/cars/{car_id}/mileage/later"),

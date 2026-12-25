@@ -1,8 +1,7 @@
-"""Автомобиль и события обслуживания из текстового PDF-отчёта."""
+"""Автомобиль и события обслуживания из PDF-отчёта или его скана."""
 
 import re
 from datetime import date
-from itertools import pairwise
 
 from PIL import Image
 from pypdf import PdfReader
@@ -15,8 +14,8 @@ from app.services.car_photos import (
     prepare_photo,
 )
 from app.services.cars import MAX_MILEAGE
-from app.services.documents import DocumentError, read_text_pdf
-from app.services.vin import PETROL, match_vehicle_reports, normalize_vin
+from app.services.documents import DocumentError, document_vin, read_text_pdf
+from app.services.vin import PETROL, match_vehicle_reports
 
 MONTHS = (
     "января",
@@ -33,7 +32,10 @@ MONTHS = (
     "декабря",
 )
 DATE_PREFIX = re.compile(
-    r"^(?:(\d{1,2}) (" + "|".join(MONTHS) + r") (\d{4})|(\d{2}\.\d{2}\.\d{4}))\s+"
+    r"(?:(\d{1,2}) ("
+    + "|".join(MONTHS)
+    + r") (\d{4})|(\d{1,2}[./-]\d{1,2}[./-]\d{4}))\b",
+    re.IGNORECASE,
 )
 MILEAGE_VALUE = re.compile(r"([0-9][0-9 ]*)\s*км\b", re.IGNORECASE)
 SERVICE_EVENTS = {
@@ -42,8 +44,24 @@ SERVICE_EVENTS = {
     "установка доп. оборудования",
     "визит на сервис",
     "ремонт автомобиля",
+    "посещение сервиса",
+    "обслуживание у дилера",
+    "сервисное обслуживание",
+    "замена масла",
+    "плановое то",
+    "прохождение то",
+    "техническое обслуживание автомобиля",
 }
 INSPECTIONS = {"прохождение технического осмотра", "технический осмотр", "техосмотр"}
+EVENT_PATTERN = re.compile(
+    r"\b(?:"
+    + "|".join(
+        re.escape(t)
+        for t in sorted(SERVICE_EVENTS | INSPECTIONS, key=len, reverse=True)
+    )
+    + r")\b",
+    re.IGNORECASE,
+)
 PHOTO_SECTION = re.compile(
     r"^[ \t]*(?:\+\d+\s+)?(?:фотографии|фото)(?=\s|$)",
     re.IGNORECASE | re.MULTILINE,
@@ -52,46 +70,71 @@ PHOTO_SECTION = re.compile(
 
 def _label(text: str, label: str) -> str:
     match = re.search(
-        rf"^[ \t]*(?:{label})(?:[ \t]*:[ \t]*|[ \t]{{2,}})([^\n]+)$",
-        text,
-        re.IGNORECASE | re.MULTILINE,
+        rf"(?im)^[ \t]*(?:{label})(?:[ \t]*[:—–-][ \t]*|[ \t]+|\n)\s*([^\n|;:]+)", text
     )
     return " ".join(match[1].split()) if match else ""
 
 
 def _report_car(text: str) -> dict:
+    vin = document_vin(text)
+    brand = _label(text, r"марка(?: автомобиля| тс)?|бренд")
+    model = _label(text, r"модель(?: автомобиля| тс)?")
+    year = _label(
+        text, r"год(?: выпуска| производства| изготовления(?: тс)?)?|модельный год"
+    )
+    combined = _label(text, r"марка(?: и|,|/)\s*модель(?: тс)?")
+    if not combined and not model:
+        combined = _label(text, "автомобиль")
+    if combined:
+        brand, _, model = combined.partition(" ")
     title = re.search(
-        r"^\s*([\w-]+)\s+([^\n,]+?),\s*((?:19|20)\d{2})\s*$", text, re.MULTILINE
-    )
-    vin_line = re.search(r"^\s*VIN\s*:?\s*([A-Z0-9]{17})\b", text, re.MULTILINE)
-    if not vin_line or not (vin := normalize_vin(vin_line[1])):
-        raise DocumentError("Не удалось найти автомобиль в PDF-отчёте.")
-    if title:
-        brand, model, year = title.groups()
-    else:
-        brand, model, year = (
-            _label(text, r"марка(?: автомобиля)?"),
-            _label(text, r"модель(?: автомобиля)?"),
-            _label(text, r"год выпуска"),
-        )
-        if not brand or not model or not re.fullmatch(r"(?:19|20)\d{2}", year):
-            raise DocumentError(
-                "Не удалось найти марку, модель или год выпуска в PDF-отчёте."
-            )
-    model = " ".join(model.split())
-    report = {"Brand": brand, "Model": model, "ModelYear": int(year)}
-    details = re.search(
-        r"^\s*Двигатель[ \t]+([\d ]{3,8})\s*см[³3]\s*/\s*(\d{2,4})\s*л\.\s*с\.",
+        r"(?im)^(?:автомобиль:\s*)?([\w-]+) +([\w() .+-]{1,45}?)\s*[,·(]\s*((?:19|20)\d{2})\)?(?: г\.?)?$",
         text,
-        re.MULTILINE,
     )
-    engine_details = ""
+    if title and (not model or not year or combined):
+        brand, model, year = title.groups()
+    year = year[:4] if re.match(r"(?:19|20)\d{2}\b", year) else ""
+    if not (
+        (brand and model)
+        or (
+            vin
+            and (
+                brand
+                or year
+                or re.search(r"(?i)отч[её]т|история (?:авто|эксплуатации)|пробег", text)
+            )
+        )
+    ):
+        raise DocumentError(
+            "Не удалось определить автомобиль. Загрузите отчёт с данными машины."
+        )
+    report = {"Brand": brand, "Model": model, "ModelYear": int(year) if year else None}
+    gear = _label(text, r"коробка(?: передач)?|кпп|трансмиссия").casefold()
+    report["Gear"] = {
+        "акпп": "at",
+        "автомат": "at",
+        "автоматическая": "at",
+        "механическая": "mt",
+        "мкпп": "mt",
+        "вариатор": "cvt",
+        "робот": "robot",
+    }.get(gear, gear)
+    details = re.search(
+        r"(?i)\b(\d ?\d{3}|\d{3}|\d{1,2}[.,]\d{1,2})\s*(см[³3]|л\b|куб\.?\s*см)", text
+    )
+    power = re.search(r"(?i)\b(\d{2,4})\s*л\.?\s*с\b", text)
+    engine = []
     if details:
-        cc = int(details[1].replace(" ", ""))
-        power = int(details[2])
-        report["EngineVolume"] = {"L": cc / 1000}
-        report["EnginePower"] = {"PS": power}
-        engine_details = f"{cc} см³ / {power} л.с."
+        volume = float(details[1].replace(" ", "").replace(",", "."))
+        if details[2].casefold() != "л":
+            volume /= 1000
+        if 0.3 <= volume <= 15:
+            report["EngineVolume"] = {"L": volume}
+            engine.append(f"{round(volume * 1000)} см³")
+    if power:
+        report["EnginePower"] = {"PS": int(power[1])}
+        engine.append(f"{power[1]} л.с.")
+    engine_details = " / ".join(engine)
     # Обозначение CFNA из раздела расшифровки отличает бензиновый 1.6 от дизельного.
     if brand.casefold() == "volkswagen" and re.search(
         r"^\s*Двигатель[ \t]+CFNA\b", text, re.MULTILINE
@@ -99,6 +142,12 @@ def _report_car(text: str) -> dict:
         report["FuelType"] = PETROL
         engine_details = " · ".join(filter(None, (engine_details, "CFNA")))
     matched = match_vehicle_reports([report])
+    if (
+        not vin
+        and not matched["values"]["brand"]
+        and not re.search(r"(?i)\b(?:марка|отч[её]т|автомобиль)\b", text)
+    ):
+        raise DocumentError("Не удалось определить автомобиль в отчёте.")
     decoded_power = re.search(
         r"^[ \t]*Двигатель[ \t]+\d+\s*CC\s*/\s*(\d{2,4})\s*hp\b",
         text,
@@ -108,10 +157,11 @@ def _report_car(text: str) -> dict:
         report["EnginePower"] = {"PS": int(decoded_power[1])}
         matched = match_vehicle_reports([report])
     values = matched["values"]
-    values["vin"] = vin
+    values["vin"] = vin or ""
     return {
         "values": values,
-        "car_label": f"{brand} {model}, {year}",
+        "car_label": " ".join(filter(None, (values["brand"], values["model"], year)))
+        or "Проверьте характеристики",
         "engine_details": engine_details,
     }
 
@@ -120,29 +170,39 @@ def _dated_events(text: str) -> tuple[list[dict], list[dict]]:
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     readings = []
     events = []
-    for line, next_line in pairwise([*lines, ""]):
-        prefix = DATE_PREFIX.match(line)
+    for index, line in enumerate(lines):
+        prefix = DATE_PREFIX.search(line)
         if not prefix:
             continue
-        title = line[prefix.end() :]
-        inline_mileage = MILEAGE_VALUE.search(title)
-        if inline_mileage:
-            title = title[: inline_mileage.start()].rstrip(" ·;—-")
+        block = [line[: prefix.start()] + " " + line[prefix.end() :]]
+        for following in lines[index + 1 : index + 4]:
+            if DATE_PREFIX.search(following) or re.search(
+                r"\b(?:дтп|страховка|продажа|смена владельца|расч[её]т ремонта)\b",
+                following,
+                re.IGNORECASE,
+            ):
+                break
+            block.append(following)
+        context = " ".join(block)
+        if re.search(
+            r"\b(?:дтп|страховая|рекомендации|расч[её]т|планируется)\b",
+            context,
+            re.IGNORECASE,
+        ):
+            continue
+        mileage_match = MILEAGE_VALUE.search(context)
+        event = EVENT_PATTERN.search(context)
+        if not event or not mileage_match:
+            continue
+        title = event[0]
         is_inspection = title.casefold() in INSPECTIONS
-        if not is_inspection and title.casefold() not in SERVICE_EVENTS:
-            continue
-        mileage_match = inline_mileage or MILEAGE_VALUE.match(
-            re.sub(r"^пробег\s*:?\s*", "", next_line, flags=re.IGNORECASE)
-        )
-        if not mileage_match:
-            continue
         day, month, year, numeric = prefix.groups()
         try:
             if numeric:
-                num_day, num_month, num_year = map(int, numeric.split("."))
+                num_day, num_month, num_year = map(int, re.split(r"[./-]", numeric))
                 on_date = date(num_year, num_month, num_day)
             else:
-                on_date = date(int(year), MONTHS.index(month) + 1, int(day))
+                on_date = date(int(year), MONTHS.index(month.casefold()) + 1, int(day))
             mileage = int(mileage_match[1].replace(" ", ""))
         except ValueError:
             continue
@@ -155,7 +215,51 @@ def _dated_events(text: str) -> tuple[list[dict], list[dict]]:
     return readings, events
 
 
+def _report_columns(text: str) -> str:
+    """Преобразует шапку таблицы с характеристиками и строку значений в пары."""
+    names = {
+        "марка",
+        "модель",
+        "год выпуска",
+        "год",
+        "vin",
+        "пробег",
+        "кпп",
+        "двигатель",
+        "марка и модель",
+    }
+    lines = [line for line in text.splitlines() if line.strip()]
+    result = []
+    for i, line in enumerate(lines):
+        labels = [
+            v.strip().casefold()
+            for v in re.split(r"\s*\|\s*|\s{2,}|\t", line.strip(" |"))
+        ]
+        if i + 1 < len(lines) and len(names.intersection(labels)) >= 2:
+            values = re.split(r"\s*\|\s*|\s{2,}|\t", lines[i + 1].strip(" |"))
+            if len(values) == len(labels):
+                result.extend(
+                    f"{label}: {value}"
+                    for label, value in zip(labels, values, strict=True)
+                    if label in names
+                )
+                continue
+        result.append(line)
+    return "\n".join(result)
+
+
 def parse_vehicle_report(text: str) -> dict:
+    if re.search(r"(?im)^\s*заказ[-–— ]наряд\b", text) and not re.search(
+        r"(?i)отч[её]т|история эксплуатации", text
+    ):
+        raise DocumentError("Это заказ-наряд. Загрузите отчёт об автомобиле.")
+    text = _report_columns(text.replace("\u00a0", " ").replace("\u202f", " "))
+    text = re.sub(
+        r"(?i)(?<!марка и)(?<!марка,)[ \t|;]+(?=(?:VIN|марка|модель|год выпуска|пробег|кпп|двигатель)\s*:)",
+        "\n",
+        text,
+    )
+    text = "\n".join(line.strip(" \t|") for line in text.splitlines() if line.strip())
     car = _report_car(text)
     readings, events = _dated_events(text)
     if len(events) > 100:
@@ -164,11 +268,12 @@ def parse_vehicle_report(text: str) -> dict:
         reading = max(readings, key=lambda value: (value["date"], value["inspection"]))
     else:
         summary = re.search(
-            rf"^[ \t]*Пробег[ \t]*:?[ \t]+{MILEAGE_VALUE.pattern}",
+            rf"^[ \t]*(?:(?:последний|текущий|зафиксированный) )?(?:пробег|одометр)\s*:?\s*{MILEAGE_VALUE.pattern}",
             text,
             re.IGNORECASE | re.MULTILINE,
         )
-        mileage = int(summary[1].replace(" ", "")) if summary else None
+        digits = summary[1].replace(" ", "") if summary else ""
+        mileage = int(digits) if 0 < len(digits) <= 7 else None
         reading = {
             "date": "",
             "mileage": mileage
@@ -215,6 +320,8 @@ def _report_photos(reader: PdfReader, pages_text: list[str]) -> list[bytes]:
 
 
 def read_vehicle_report(content: bytes) -> tuple[dict, list[bytes]]:
-    reader, pages_text = read_text_pdf(content)
+    reader, pages_text, scanned = read_text_pdf(content)
     report = parse_vehicle_report("\n".join(pages_text))
-    return report, _report_photos(reader, pages_text)
+    return report, _report_photos(
+        reader, ["" if i in scanned else page for i, page in enumerate(pages_text)]
+    )

@@ -239,7 +239,7 @@ def report_upload_page(
     context = page_context("car", session, user)
     context.update(
         title="Загрузить PDF-отчёт",
-        hint="Выберите отчёт об автомобиле с текстовым слоем.",
+        hint="Выберите PDF-отчёт об автомобиле. Подойдут текстовые страницы и сканы.",
         file_type="PDF",
         accept="application/pdf,.pdf",
         upload_url="/cars/new/report",

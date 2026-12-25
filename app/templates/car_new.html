@@ -7,7 +7,9 @@
     <div>
         <h1>Добавить машину</h1>
         {% if report_review %}
-        <p>Проверьте характеристики, пробег и выбранные события из отчёта.</p>
+        <p>Проверьте характеристики и пробег. Пустые поля выделены жёлтым.</p>
+        {% if not values.gearbox %}<a class="book-link" href="#gearbox">Укажите коробку передач</a>{% endif %}
+        <script src="{{ url_for('static', path='js/document-review.js') }}?v={{ static_version('js/document-review.js') }}" defer></script>
         {% elif vin_mode %}
         <p>Введите VIN и нажмите «Заполнить по VIN», затем проверьте подставленные данные</p>
         {% else %}

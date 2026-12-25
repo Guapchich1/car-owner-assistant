@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 
 {% block title %}{{ title }} — АвтоГид AI{% endblock %}
 
@@ -15,10 +16,24 @@
         <div class="form-field">
             <label for="document">Файл {{ file_type }} до 8 МБ</label>
             <input id="document" name="document" type="file" accept="{{ accept }}" required>
+            {% if is_order %}<small class="subtext">Фото до 24 мегапикселей или PDF до 6 страниц.</small>{% endif %}
         </div>
+        {% if is_order %}
+        <div class="ai-option">
+            <strong>Закройте личные данные перед отправкой</strong>
+            <p class="ai-notice">Для распознавания с Qwen сервис Cloud.ru получит изображения всех страниц документа, включая видимые VIN, ФИО и телефоны.</p>
+            {% if not ai_cloud or not ai_configured %}
+            <p class="form-error">Qwen недоступен. <a href="/cars/{{ car.id }}/records/new">Добавить запись вручную</a></p>
+            {% endif %}
+        </div>
+        {% endif %}
         {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
         <div class="heading-actions">
+            {% if is_order %}
+            <button type="submit" class="primary" name="recognition" value="cloud"{% if not ai_cloud or not ai_configured %} disabled{% endif %}>Распознать в Cloud.ru</button>
+            {% else %}
             <button type="submit" class="primary">Загрузить и распознать</button>
+            {% endif %}
             <a class="secondary" href="{{ cancel_url }}">Отмена</a>
         </div>
     </form>
