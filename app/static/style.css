@@ -1367,47 +1367,16 @@ input:target {
 
 /* ---------- Помощник ---------- */
 
-.assistant-head {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-}
-
-.assistant-head .banner-icon {
-    background: #f1eaf7;
-    color: #9a7cb1;
-    height: 35px;
-    width: 35px;
-}
-
-.assistant-head h3 {
-    font-size: 13px;
-    margin: 0 0 5px;
-}
-
-.assistant-head p {
-    font-size: 10px;
-    color: #96a18f;
-    margin: 0;
-}
-
 .chat-input {
     display: flex;
     gap: 8px;
     margin-top: 18px;
 }
 
-.chat-input input {
-    flex: 1;
-    min-width: 0;
-    border: 1px solid #e3e9df;
-    border-radius: 7px;
-    padding: 11px;
-    font-size: 11px;
-}
+.chat-input input { flex: 1; min-width: 0; }
 
 .chat-input button {
-    padding: 9px;
+    padding: 10px 16px;
 }
 
 .chat-input .icon {
@@ -1415,35 +1384,49 @@ input:target {
     height: 18px;
 }
 
-.assistant-answer {
-    margin-top: 20px;
+.chat-log {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 14px;
+    max-height: min(45vh, 430px);
+    overflow: auto;
 }
 
+.chat-log > div { flex: none; }
+.chat-reset { margin: 12px 0; }
+.chat-question {
+    margin: 0 0 8px auto;
+    padding: 10px 14px;
+    width: fit-content;
+    max-width: 88%;
+    border-radius: 4px;
+    background: var(--green);
+    color: white;
+    overflow-wrap: anywhere;
+}
+.chat-wait, .htmx-request button span:first-child { display: none; }
+.chat-input.htmx-request .chat-wait { display: inline; }
+
 .ai-answer {
-    background: #f5f8f0;
-    border: 1px solid #e0e9d6;
-    border-radius: 9px;
+    background: var(--wash);
+    border-radius: 4px;
     padding: 18px;
-    font-size: 12px;
-    line-height: 1.9;
-    color: #6d8662;
+    line-height: 1.6;
+    color: var(--ink);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
 }
 
 .ai-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 17px;
+    gap: 18px;
 }
 
-.ai-chips a {
-    border: 1px solid #dfe8d7;
-    border-radius: 20px;
-    background: #fff;
-    padding: 9px 13px;
-    color: #739167;
-    font-size: 11px;
-    text-decoration: none;
+.check-option small { display: block; color: #885009; font-size: 12px; margin-top: 4px; }
+@media (max-width: 520px) {
+    .chat-input { flex-direction: column; }
+    .ai-option { padding: 14px; }
 }
 
 /* ---------- История: поиск и фильтры ---------- */

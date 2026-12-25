@@ -11,7 +11,6 @@ PAGES = [
     ("/history", "История обслуживания", "История"),
     ("/maintenance", "План технического обслуживания", "План ТО"),
     ("/expenses", "Расходы на автомобиль", "Расходы"),
-    ("/assistant", "Помощник автовладельца", "Помощник"),
 ]
 
 
@@ -105,7 +104,7 @@ def test_index_dashboard(client, car):
     assert "Нет данных — отметьте работы в журнале" in html
     assert "Просрочено" not in html
     assert "Записей пока нет" in html
-    assert 'action="/assistant"' in html
+    assert 'action="/#kolesych"' in html
 
 
 def stats_block(html: str) -> str:
@@ -145,13 +144,21 @@ def test_expenses_mileage_from_db(client, session, car):
     assert format_km(84500) not in stats
 
 
-def test_assistant_shows_question(client):
-    """Помощник показывает вопрос и честно говорит, что модель не подключена."""
-    html = client.get("/assistant", params={"q": "<b>Что проверить?</b>"}).text
-
-    assert "Ваш вопрос: &lt;b&gt;Что проверить?&lt;/b&gt;" in html
-    assert "ИИ-помощник пока не подключён" in html
-    assert 'name="q"' in html
+def test_chat_only_on_home(client, car):
+    assert 'id="kolesych"' in client.get("/").text
+    for url in (
+        "/history",
+        "/maintenance",
+        "/expenses",
+        f"/cars/{car.id}/survey/edit",
+        f"/cars/{car.id}/records/order",
+    ):
+        html = client.get(url).text
+        assert "Колёсыч" not in html and "/assistant" not in html
+    assert (
+        client.get("/assistant", follow_redirects=False).headers["location"]
+        == "/#kolesych"
+    )
 
 
 def test_formatting():

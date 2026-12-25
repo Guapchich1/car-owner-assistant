@@ -1,15 +1,52 @@
-{# Карточка «Спросите об автомобиле»: вопрос уходит на страницу помощника. #}
 {% from "_icons.html" import icon %}
-<section class="card assistant-card">
-    <div class="assistant-head">
-        <span class="banner-icon">{{ icon("chat") }}</span>
-        <div>
-            <h3>Спросите об автомобиле</h3>
-            <p>Подсказки по эксплуатации и обслуживанию</p>
-        </div>
-    </div>
-    <form class="chat-input" action="/assistant" method="get">
-        <input name="q" value="{{ question or '' }}" placeholder="Например: что проверить перед поездкой?" aria-label="Вопрос помощнику" required>
-        <button class="primary" aria-label="Отправить вопрос">{{ icon("arrow") }}</button>
+<section class="assistant-card" id="kolesych" hx-target="#kolesych" hx-swap="outerHTML" hx-sync="#kolesych:drop">
+    {% if dialog %}
+    <form action="/#kolesych" method="post" hx-post="/assistant">
+        {% include "_csrf_field.html" %}
+        <input type="hidden" name="reset" value="true">
+        <button class="chat-reset">Новый диалог</button>
     </form>
+    <div class="chat-log" role="log" tabindex="0">
+        {% for turn in dialog|reverse %}
+        <div>
+            <p class="chat-question">{{ turn.question }}</p>
+            <div class="ai-answer">{{ turn.answer }}</div>
+            {% for title, url in turn.sources %}
+            <a class="aside-link" href="{{ url }}">{{ title }} {{ icon("right") }}</a>
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% if chat_error %}<p role="alert" class="form-error">{{ chat_error }}</p>
+    {% endif %}
+    {% if not ai_configured %}<p class="form-error" role="status">Колёсыч пока не подключён. Вопросы не отправляются.</p>{% endif %}
+    {% if ai_configured %}
+    <div class="chat-privacy">
+        {% if ai_cloud %}
+        <details>
+            <summary>Cloud.ru получит вопрос, контекст чата и данные машины</summary>
+            <p>Отправим до трёх последних пар реплик, пробег, анкету, ТО, события отчётов, работы, материалы и расходы. Не указывайте личные данные.</p>
+        </details>
+        {% else %}Локальный режим · Данные остаются на сервере приложения.{% endif %}
+    </div>
+    {% endif %}
+    <form class="chat-input" action="/#kolesych" method="post" hx-post="/assistant" hx-disabled-elt="find button">
+        {% include "_csrf_field.html" %}
+        <input id="chat-question" name="q" maxlength="600" value="{{ question or '' }}" placeholder="{{ 'Уточните детали…' if dialog else 'Например, стучит на кочках' }}" aria-label="Вопрос помощнику" required>
+        <button class="primary" aria-label="Отправить вопрос" {% if not ai_configured %}disabled{% endif %}><span>Спросить {{ icon("arrow") }}</span><span class="chat-wait">Думаю…</span></button>
+    </form>
+    <div class="ai-chips">
+        {% for label, example in [('Не заводится', 'Машина не заводится. Что проверить?'), ('Ближайшее ТО', 'Какие работы запланированы на ближайшее ТО?')] %}
+        <button type="button" data-question="{{ example }}" onclick="const field = document.getElementById('chat-question'); field.value = this.dataset.question; field.focus()">{{ label }}</button>
+        {% endfor %}
+    </div>
+    <details class="service-search" id="services"{% if service_query %} open{% endif %}>
+        <summary>Найти сервис</summary>
+        <form class="chat-input" method="get" action="https://yandex.ru/maps/" target="_blank" rel="noopener noreferrer">
+            <input id="service-query" name="text" aria-label="Услуга, марка и город" required maxlength="160" value="{{ service_query or 'Автосервис' }}{% if car %} {{ car.make }} {{ car.model }}{% endif %}">
+            <button class="primary">На Яндекс Картах {{ icon("arrow") }}</button>
+        </form>
+        <p class="ai-notice">Можно добавить город или район. На карту передадим только текст поиска.</p>
+    </details>
 </section>

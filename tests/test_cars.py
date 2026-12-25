@@ -50,7 +50,7 @@ def test_index_without_car_invites_to_add(client):
 
 def test_sidebar_without_car_on_every_page(client):
     """Без машины карточка в боковой панели ведёт на форму на всех страницах."""
-    for url in ("/history", "/maintenance", "/expenses", "/assistant"):
+    for url in ("/history", "/maintenance", "/expenses"):
         html = client.get(url).text
         assert "Машина не добавлена" in html
         assert 'href="/cars/new"' in html
@@ -87,9 +87,7 @@ def test_journal_pages_not_marked_as_example(client, car, url):
     assert "Lada Granta" in html
 
 
-@pytest.mark.parametrize(
-    "url", ["/", "/history", "/maintenance", "/expenses", "/assistant"]
-)
+@pytest.mark.parametrize("url", ["/", "/history", "/maintenance", "/expenses"])
 def test_sidebar_watch_block_and_footer(client, car, url):
     """Блок «На контроле» без отмеченных работ — «нет данных», подвал говорит правду."""
     html = client.get(url).text

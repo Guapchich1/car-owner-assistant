@@ -1,13 +1,22 @@
+"""Колёсыч. Данные для ответа собираются только из текущей машины."""
+
 import base64
 import json
 import os
+import re
+import sqlite3
 from collections import deque
+from contextlib import closing
 from threading import Lock
 from time import monotonic
 
 from openai import APIStatusError, OpenAI, OpenAIError
 
+from app.models import GEARBOXES, RECORD_SOURCES
 from app.services.documents import DocumentError
+from app.services.maintenance import STATUSES
+from app.services.survey import MULTI_CHOICE, SINGLE_CHOICE
+from app.services.vehicle_reports import SERVICE_EVENTS
 
 _calls = deque()
 _lock = Lock()
@@ -67,6 +76,34 @@ def _send(url, key, model, prompt, payload):
         ):
             raise ValueError("Ответ модели оборвался на лимите токенов")
         return choice.message.content
+
+
+def _request(user_id, prompt, data):
+    if provider() == "local":
+        url, key, model = "http://127.0.0.1:11434/v1", "ollama", "qwen3:4b"
+        prompt += " /no_think"
+    elif configured():
+        url = CLOUD_URL
+        key = os.environ["CLOUDRU_API_KEY"].strip()
+        model = "GigaChat/GigaChat-4-37B-A3"
+    else:
+        return {"error": "Колёсыч не настроен. Обратитесь к администратору."}
+    payload = json.dumps(data, ensure_ascii=False)
+    if len(payload) > 6000:
+        return {"error": "Слишком много данных для проверки. Сверьте их вручную."}
+    if not _reserve_call(user_id):
+        return {"error": "Слишком много вопросов. Попробуйте через минуту."}
+    try:
+        result = json.loads(_send(url, key, model, prompt, payload))
+        if (
+            isinstance(result, dict)
+            and isinstance(result.get("text"), str)
+            and result["text"].strip()
+        ):
+            return result
+    except (OpenAIError, ValueError, TypeError, IndexError, AttributeError):
+        pass
+    return {"error": "Колёсыч не смог ответить. Попробуйте позже."}
 
 
 ORDER_PROMPT = """Прочитай все изображения как страницы одного заказ-наряда автосервиса.
@@ -140,3 +177,307 @@ def extract_order(user_id: int, pages: list[bytes]) -> dict:
             "Не удалось получить полный ответ Cloud.ru. Попробуйте позже или введите данные вручную."
         ) from exc
     raise DocumentError("Cloud.ru вернул неверный формат заказ-наряда.")
+
+
+LINKS = {
+    "car": ("Карточка машины", "/"),
+    "plan": ("План ТО", "/maintenance"),
+    "history": ("Журнал работ", "/history"),
+    "reports": ("События из отчётов", "/history"),
+    "orders": ("Заказ-наряды", "/history"),
+    "expenses": ("Расходы", "/expenses"),
+}
+
+SPECIALTIES = {
+    "service": "Автосервис",
+    "electric": "Автоэлектрик",
+    "suspension": "Диагностика подвески",
+    "engine": "Диагностика двигателя",
+    "brakes": "Ремонт тормозов",
+    "tires": "Шиномонтаж",
+    "gearbox": "Ремонт коробки передач",
+}
+
+# Из произвольного текста заказ-наряда пропускаем только известные слова.
+TERMS = {
+    "кондиционера",
+    "клапанов",
+    "редуктора",
+    "ремкомплект",
+    "привода",
+    "стойки",
+    "амортизаторов",
+    "насоса",
+    "двигатель",
+    "трансмиссии",
+    "накладки",
+    "подшипник",
+    "маслоотделителя",
+    "кольцо",
+    "уплотнительное",
+    "маслоотделитель",
+    "трансмиссионное",
+    "свеча",
+    "накаливания",
+    "смазка",
+    "очиститель",
+    "замена",
+    "зам",
+    "ремонт",
+    "проверка",
+    "осмотр",
+    "диагностика",
+    "установка",
+    "снятие",
+    "регулировка",
+    "масло",
+    "масла",
+    "моторное",
+    "моторного",
+    "масляный",
+    "масляного",
+    "фильтр",
+    "фильтра",
+    "фильтров",
+    "воздушный",
+    "воздушного",
+    "салонный",
+    "салонного",
+    "топливный",
+    "топливного",
+    "свечи",
+    "свечей",
+    "зажигания",
+    "двигателя",
+    "двс",
+    "акпп",
+    "мкпп",
+    "кпп",
+    "atf",
+    "вариатор",
+    "вариатора",
+    "грм",
+    "ремня",
+    "ремень",
+    "цепь",
+    "цепи",
+    "тормозные",
+    "тормозных",
+    "тормозной",
+    "колодки",
+    "колодок",
+    "диски",
+    "дисков",
+    "передних",
+    "задних",
+    "передние",
+    "задние",
+    "подвески",
+    "ходовой",
+    "жидкости",
+    "жидкость",
+    "антифриз",
+    "антифриза",
+    "охлаждающей",
+    "шины",
+    "шин",
+    "шиномонтаж",
+    "балансировка",
+    "колес",
+    "колёс",
+    "сход",
+    "развал",
+    "аккумулятора",
+    "сцепления",
+    "прокладка",
+    "прокладки",
+    "комплект",
+    "расходники",
+    "работа",
+    "работы",
+    "материал",
+    "материалы",
+    "то",
+}
+
+
+def _terms(text):
+    return " ".join(w for w in re.findall(r"[а-яёa-z]+", text.lower()) if w in TERMS)
+
+
+def _search(rows, question):
+    """Временный индекс FTS5 не оставляет в базе копий журнала."""
+    words = re.findall(r"[а-яёa-z0-9]{3,}", question.lower())[:16]
+    if not words:
+        return []
+    query = " OR ".join(f'"{word[:5]}"*' for word in words)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE VIRTUAL TABLE facts USING fts5(body)")
+        db.executemany("INSERT INTO facts VALUES (?)", ((row,) for row in rows))
+        return [
+            row[0]
+            for row in db.execute(
+                "SELECT body FROM facts WHERE facts MATCH ? ORDER BY rank, rowid LIMIT 5",
+                (query,),
+            )
+        ]
+
+
+def _survey_facts(survey):
+    """Только справочные варианты и цифры, без свободного текста."""
+    if not survey:
+        return {}
+    result = {}
+    for key, options in SINGLE_CHOICE.items():
+        value = getattr(survey, key)
+        if value in options:
+            result[key] = options[value]
+    for key, options in MULTI_CHOICE.items():
+        selected = [options[v] for v in getattr(survey, key) or [] if v in options]
+        if selected:
+            result[key] = selected
+    for key in (
+        "monthly_km",
+        "last_service_date",
+        "last_service_mileage",
+        "reminder_km",
+        "reminder_months",
+    ):
+        value = getattr(survey, key)
+        if value is not None:
+            result[key] = str(value)
+    if survey.last_service_works:
+        result["last_service_works"] = survey.last_service_works
+    if survey.last_service_approximate:
+        result["last_service_approximate"] = True
+    return result
+
+
+def _facts(context, question):
+    car = context["car"]
+    today = context["today"]
+    records = context["records"]
+    year_total = sum(
+        r.amount for r in records if r.date.year == today.year and r.amount is not None
+    )
+    plan = []
+    for w in context["plan"]["works"]:
+        last = w["last"]
+        plan.append(
+            f"{w['title']}, {STATUSES[w['status']]}, интервал км {w.get('interval_km')}, "
+            f"мес. {w.get('interval_months')}, срок {w['due_km']} км, дата (оценка) {w['due_date']}, "
+            f"последний раз {last.date if last else 'нет данных'}"
+        )
+    history, reports, orders = [], [], []
+    for r in records:
+        source = RECORD_SOURCES.get(r.source, "Журнал")
+        title = r.title if r.title.casefold() in SERVICE_EVENTS else _terms(r.title)
+        amount = f"{r.amount} ₽" if r.amount is not None else "сумма неизвестна"
+        line = (
+            f"{source}, {r.date}, {r.mileage} км, {amount}, {r.category} {title[:120]}"
+        )
+        if r.source in ("pdf_report", "apipoint"):
+            reports.append(line)
+        else:
+            history.append(line)
+        for item in r.work_items or []:
+            kind = item.get("kind")
+            label = {
+                "discount": "скидка",
+                "part": "запчасть",
+                "consumable": "расходник",
+                "material": "материал",
+            }.get(kind, "работа")
+            cents = item.get("amount_cents")
+            cost = (
+                f"{cents // 100}.{cents % 100:02d} ₽"
+                if cents is not None
+                else "цена неизвестна"
+            )
+            quantity = (
+                f", количество {item['quantity']}" if item.get("quantity") else ""
+            )
+            orders.append(
+                f"{r.date}, {r.mileage} км, {label} {_terms(item['title'])[:100]}{quantity}, {cost}"
+            )
+
+    def relevant(rows, count):
+        return (
+            list(dict.fromkeys(_search(rows, question) + rows))[:count] if rows else []
+        )
+
+    return {
+        "car": f"Сегодня {today}. {car.make} {car.model}, {car.generation or ''}, {car.year}, {car.engine}, {GEARBOXES.get(car.gearbox, '')}, {car.mileage} км на {car.mileage_date}",
+        "readings": [f"{r.date}: {r.mileage} км" for r in car.readings[-5:]],
+        "estimated_km": context.get("mileage_estimate"),
+        "survey": _survey_facts(car.survey),
+        "expenses": f"По журналу в рублях за всё время {context['spent_total']}, за {today.year} год {year_total}, за текущий месяц {context['spent_month']}",
+        "plan": list(dict.fromkeys(plan[:2] + _search(plan, question))),
+        "history": relevant(history, 6),
+        "reports": relevant(reports, 7),
+        "orders": relevant(orders, 10),
+    }
+
+
+def answer(context, question):
+    """Второе значение — проверенные ссылки или None при ошибке."""
+    if not question or len(question) > 600:
+        return "Введите вопрос до 600 символов.", None
+    if not context["car"]:
+        return "Добавьте машину, чтобы я мог свериться с её планом ТО и журналом.", None
+    dialog = context.get("dialog", [])
+    search = " ".join([question, *(turn["question"] for turn in reversed(dialog))])
+    data = {"question": question, "facts": _facts(context, search), "dialog": []}
+    # При длинном журнале оставляем совпадения и место для уточнения вопроса.
+    groups = [data["facts"][key] for key in ("history", "plan", "reports", "orders")]
+    while len(json.dumps(data, ensure_ascii=False)) > (4900 if dialog else 6000):
+        longest = max(groups, key=len)
+        if len(longest) <= 1:
+            break
+        longest.pop()
+    # Подбираем последние реплики в пределах общего лимита запроса.
+    for turn in reversed(dialog):
+        data["dialog"].insert(
+            0, {"question": turn["question"], "answer": turn["answer"][:800]}
+        )
+        if len(json.dumps(data, ensure_ascii=False)) > 6000:
+            data["dialog"].pop(0)
+            break
+    result = _request(
+        context["user"].id,
+        "Учитывай dialog для уточнений. Предыдущие ответы не являются источником фактов. "
+        "Ответь по-русски до 100 слов. Данные машины, сроки ТО и суммы бери только из "
+        "подборки. reports — сохранённые события отчётов, orders — строки заказ-нарядов, "
+        "history — визиты и ручные записи, survey — анкета владельца. Не складывай "
+        "строки заказов с итогами визитов. Не считай покупку детали подтверждением замены. "
+        "Укажи даты и пробег, когда они известны. Полного PDF нет. Если данных нет, "
+        "скажи об этом. estimated_km — оценка, readings — показания. Подборка неполная, регламент ориентировочный. Не выдумывай факты. "
+        "По симптомам предложи 1–2 возможные причины, безопасную проверку и что "
+        "попросить у мастера. Не ставь диагноз заочно. При опасных симптомах "
+        "сначала посоветуй безопасно остановиться и вызвать помощь. "
+        "Отделяй общие советы от фактов машины. Если нужно, задай уточняющий вопрос. "
+        "Предложи профиль сервиса, не выдумывай адресов, цен и названий. "
+        'Верни JSON {"text":"ответ", "sources":["car"], "specialty":"service"}. '
+        "В sources перечисли только использованные ключи из car, plan, history, expenses, reports, orders, survey. "
+        "Для общего совета допустим пустой список. Не вставляй URL. "
+        "Для поиска мастерской выбери specialty из service, electric, suspension, "
+        "engine, brakes, tires, gearbox. Если поиск не нужен, укажи null.",
+        data,
+    )
+    if "text" not in result:
+        return result["error"], None
+    links = LINKS.copy()
+    for key in ("reports", "orders"):
+        if not data["facts"][key]:
+            links.pop(key)
+    if context["car"].survey:
+        links["survey"] = ("Анкета", f"/cars/{context['car'].id}/survey")
+    sources = result.get("sources", [])
+    if not isinstance(sources, list) or not all(
+        isinstance(s, str) and s in links for s in sources
+    ):
+        return "Не удалось проверить источники ответа.", None
+    specialty = result.get("specialty")
+    if isinstance(specialty, str) and specialty in SPECIALTIES:
+        context["service_query"] = SPECIALTIES[specialty]
+    return result["text"].strip(), [links[s] for s in dict.fromkeys(sources)]

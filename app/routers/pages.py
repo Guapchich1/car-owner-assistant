@@ -3,12 +3,15 @@
 Машина, журнал работ, расходы, план ТО и оценка пробега — из базы.
 """
 
+from collections import OrderedDict
 from datetime import date, datetime
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -176,6 +179,27 @@ def page_context(
     return context
 
 
+# Короткий диалог в пределах сессии, машины и режима модели.
+_dialogs = OrderedDict()
+_dialog_lock = Lock()
+
+
+def load_dialog(request, context):
+    car = context["car"]
+    key = (
+        request.state.csrf_token,
+        car.id if car else None,
+        car.created_at if car else None,
+        llm.provider(),
+    )
+    with _dialog_lock:
+        now = monotonic()
+        while _dialogs and next(iter(_dialogs.values()))[0] <= now - 1800:
+            _dialogs.popitem(last=False)
+        context["dialog"] = _dialogs.get(key, (0, []))[1]
+    return key
+
+
 def render_index(
     request: Request,
     session: Session,
@@ -185,10 +209,15 @@ def render_index(
     mileage_error: str = "",
     mileage_value: str = "",
     status_code: int = 200,
+    chat: dict | None = None,
 ) -> HTMLResponse:
     """Главная. mileage_error — ошибка ответа «Нет, сейчас …» на вопрос о пробеге:
     вопрос показываем снова, с введённым значением."""
     context = page_context("car", session, user, today)
+    if chat is None:
+        load_dialog(request, context)
+    else:
+        context.update(chat)
     context["saved"] = saved
     records = context["records"]
     recent = [r.amount for r in records if r.amount is not None][:8]
@@ -309,11 +338,43 @@ def expenses(
     return templates.TemplateResponse(request, "expenses.html", context)
 
 
-@router.get("/assistant", response_class=HTMLResponse)
-def assistant(
-    request: Request, session: DbSession, user: CurrentUser, q: str = ""
+@router.get("/assistant")
+def assistant(user: CurrentUser) -> RedirectResponse:
+    """Старые закладки ведут к диалогу на главной."""
+    return RedirectResponse("/#kolesych", status_code=303)
+
+
+@router.post("/", response_class=HTMLResponse)
+@router.post("/assistant", response_class=HTMLResponse)
+def ask_assistant(
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+    today: Today,
+    q: Annotated[str, Form()] = "",
+    reset: Annotated[bool, Form()] = False,
 ) -> HTMLResponse:
-    """ИИ-помощник. Модель пока не подключена."""
-    context = page_context("assistant", session, user)
-    context["question"] = q.strip()
-    return templates.TemplateResponse(request, "assistant.html", context)
+    context = page_context("car", session, user, today)
+    key = load_dialog(request, context)
+    question = q.strip()
+    if reset:
+        with _dialog_lock:
+            _dialogs.pop(key, None)
+        context["dialog"] = []
+    else:
+        answer, sources = llm.answer(context, question)
+        if sources is None:
+            context.update(chat_error=answer, question=question)
+        else:
+            turn = {"question": question, "answer": answer, "sources": sources}
+            context["dialog"] = [*context["dialog"][-2:], turn]
+            with _dialog_lock:
+                _dialogs[key] = (monotonic(), context["dialog"])
+                _dialogs.move_to_end(key)
+                if len(_dialogs) > 256:
+                    _dialogs.popitem(last=False)
+    if request.headers.get("HX-Request") == "true":
+        return templates.TemplateResponse(request, "_assistant_card.html", context)
+    keys = ("question", "dialog", "chat_error", "service_query")
+    chat = {key: context[key] for key in keys if key in context}
+    return render_index(request, session, user, today, chat=chat)
