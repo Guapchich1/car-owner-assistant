@@ -269,7 +269,11 @@ def match_catalog(vindecode: dict) -> dict:
     пустые, если не определились), подходящие поколения для подсветки
     (если их несколько) и подсказки пользователю.
     """
-    reports = _reports(vindecode)
+    return match_vehicle_reports(_reports(vindecode))
+
+
+def match_vehicle_reports(reports: list[dict]) -> dict:
+    """Сопоставляет характеристики из документа или расшифровки со справочником."""
     first = reports[0]
     values = dict.fromkeys(("brand", "model", "generation", "engine", "gearbox"), "")
     year = first.get("ModelYear")

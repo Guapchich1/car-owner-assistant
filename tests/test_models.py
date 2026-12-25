@@ -500,6 +500,44 @@ def test_migration_0007_mileage_readings_and_works(db_url):
     engine.dispose()
 
 
+def test_migration_0008_preserves_records_and_allows_unknown_amount(db_url):
+    config = Config(ROOT / "alembic.ini")
+    config.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(config, "0007")
+    engine = create_engine(db_url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO cars (id, make, model, year, mileage, mileage_date) "
+                "VALUES (1, 'Volkswagen', 'Polo', 2012, 151600, '2025-09-11')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO service_records (car_id, date, mileage, category, title, amount) "
+                "VALUES (1, '2019-03-22', 94041, 'other', 'Ручная запись', 2500)"
+            )
+        )
+    command.upgrade(config, "0008")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO service_records "
+                "(car_id, date, mileage, category, title, amount, source) "
+                "VALUES (1, '2019-03-22', 94041, 'other', 'Регламентное ТО', NULL, 'pdf_report')"
+            )
+        )
+        query = text("SELECT amount, source FROM service_records ORDER BY id")
+        assert connection.execute(query).all() == [
+            (2500, "manual"),
+            (None, "pdf_report"),
+        ]
+    command.downgrade(config, "0007")
+    with engine.connect() as connection:
+        assert connection.execute(query).all() == [(2500, "manual"), (0, "manual")]
+    engine.dispose()
+
+
 def test_migrated_schema_matches_models(db_url):
     """После миграций модели и база совпадают: новой миграции не требуется."""
     config = Config(ROOT / "alembic.ini")

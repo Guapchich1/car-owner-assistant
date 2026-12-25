@@ -6,6 +6,15 @@
     <div class="form-error" role="alert">Проверьте поля формы — некоторые заполнены неверно.</div>
     {% endif %}
     {% if add_mode %}<input type="hidden" name="by" value="{{ add_mode }}">{% endif %}
+    {% if report_review %}
+    <input type="hidden" name="document_draft" value="{{ report_review.token }}">
+    <div class="form-field">
+        <label for="vin">VIN</label>
+        <input id="vin" name="vin" maxlength="17" autocomplete="off" spellcheck="false" value="{{ values.vin }}">
+        {% if errors.vin %}<div class="form-error">{{ errors.vin }}</div>{% endif %}
+        <small class="subtext">В отчёте: {{ report_review.report.car_label }}{% if report_review.report.engine_details %} · {{ report_review.report.engine_details }}{% endif %}</small>
+    </div>
+    {% endif %}
     {% if vin_mode %}
     <div class="vin-row">
         <div class="form-field">

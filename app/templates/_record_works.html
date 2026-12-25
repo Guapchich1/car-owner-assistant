@@ -1,12 +1,32 @@
 {# Галочки «Что сделано по регламенту». HTMX заменяет блок целиком при вводе названия работы. #}
-<div class="form-field full" id="record-works">
-    <span class="check-title">Что сделано по регламенту</span>
+<details class="form-field full" id="record-works"{% if document_draft or order_suggestions_url or (errors and errors.works) %} open{% endif %}>
+    <summary>
+        <span>Что сделано по регламенту<span class="work-count"{% if works_checked | length < 2 %} hidden{% endif %}> ({{ works_checked | length }})</span>
+            {% if works_checked and not works_touched %}<small class="auto-match">Подобрано для плана ТО. Нажмите, чтобы изменить.</small>{% endif %}
+            <small class="work-selection">{% for code, title in work_options if code in works_checked %}{{ title }}{% if not loop.last %}, {% endif %}{% else %}Ничего не выбрано{% endfor %}</small>
+        </span>
+    </summary>
+    <small class="subtext">Отметки влияют на план ТО. Снимите лишние или добавьте недостающие.</small>
+    {% if document_draft %}
+    <div class="order-matches">
+        <strong aria-live="polite">Отмечено <span data-count>{{ works_checked|length }}</span> из {{ work_options|length }}</strong>
+        <button type="button" class="text-btn" hx-post="{{ works_url }}" hx-params="item_titles" hx-target="#record-works" hx-swap="outerHTML">Подобрать заново по строкам</button>
+    </div>
+    {% endif %}
     <input type="hidden" id="works-touched" name="works_touched" value="{{ '1' if works_touched else '' }}">
-    <div class="check-options">
+    <div class="check-options" onchange="document.getElementById('works-touched').value = '1';
+         const summary = this.closest('details').querySelector('summary');
+         const selected = this.querySelectorAll('input:checked');
+         const count = summary.querySelector('.work-count');
+         count.hidden = selected.length &lt; 2;
+         count.textContent = ' (' + selected.length + ')';
+         summary.querySelector('.auto-match')?.remove();
+         summary.querySelector('.work-selection').textContent =
+         Array.from(selected, field => field.dataset.title).join(', ') || 'Ничего не выбрано'">
         {% for code, title in work_options %}
-        <label class="check-option"><input type="checkbox" name="works" value="{{ code }}"{% if code in works_checked %} checked{% endif %} onchange="document.getElementById('works-touched').value = '1'">{{ title }}</label>
+        <label class="check-option"><input type="checkbox" name="works" value="{{ code }}"{% if code in works_checked %} checked{% endif %} data-title="{{ title }}"><span>{{ title }}{% if order_hints and code in order_hints %}<small>{{ order_hints[code] }}</small>{% endif %}</span></label>
         {% endfor %}
     </div>
-    <small class="subtext">Необязательно. По отмеченным работам строится план ТО. Галочки подсказываем по названию — проверьте их.</small>
+    {% if order_suggestions_url %}<a class="text-btn" href="{{ order_suggestions_url }}">Подставить галочки из заказ-наряда</a>{% endif %}
     {% if errors and errors.works %}<div class="form-error" id="works-error">{{ errors.works }}</div>{% endif %}
-</div>
+</details>

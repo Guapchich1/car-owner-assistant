@@ -56,6 +56,20 @@ def test_base_layout(client):
     assert "/static/style.css" in html
 
 
+def test_car_card_collapses_vin_by_default(client, session, car):
+    car.vin = "JHMABC00000000001"
+    session.commit()
+    html = client.get("/").text
+
+    assert html.count(car.vin) == 1
+    details = html.split('<details class="vin-disclosure">', 1)[1].split(
+        "</details>", 1
+    )[0]
+    summary, content = details.split("</summary>", 1)
+    assert "Показать" in summary and "Скрыть" in summary
+    assert car.vin in content
+
+
 def test_style_css_versioned(client):
     """Ссылка на стили содержит версию файла, чтобы браузер не брал старые стили из кэша."""
     html = client.get("/").text

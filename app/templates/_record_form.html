@@ -2,24 +2,25 @@
 {% from "_icons.html" import icon %}
 <form class="car-form" method="post" action="{{ form_action }}">
     {% include "_csrf_field.html" %}
+    {% if document_draft %}<input type="hidden" name="document_draft" value="{{ document_draft }}">{% endif %}
     {% if errors %}
     <div class="form-error" role="alert">Проверьте поля формы — некоторые заполнены неверно.</div>
     {% endif %}
-    <div class="form-grid">
+    <div class="form-grid record-fields">
         <div class="form-field">
             <label for="date">Дата работы</label>
             <input id="date" name="date" type="date" required value="{{ values.date }}">
             {% if errors.date %}<div class="form-error" id="date-error">{{ errors.date }}</div>{% endif %}
         </div>
         <div class="form-field">
-            <label for="mileage">Пробег на момент работы, км</label>
+            <label for="mileage">Пробег, км</label>
             <input id="mileage" name="mileage" type="number" inputmode="numeric" min="0" max="2000000" step="1" required value="{{ values.mileage }}">
             {% if errors.mileage %}<div class="form-error" id="mileage-error">{{ errors.mileage }}</div>{% endif %}
         </div>
         <div class="form-field">
-            <label for="category">Категория</label>
+            <label for="category">{{ "Категория визита" if values.work_items else "Категория" }}</label>
             <select id="category" name="category" required>
-                <option value="">Выберите категорию</option>
+                <option value="">Выберите</option>
                 {% for code, title in work_types.items() %}
                 <option value="{{ code }}"{% if code == values.category %} selected{% endif %}>{{ title }}</option>
                 {% endfor %}
@@ -27,29 +28,118 @@
             {% if errors.category %}<div class="form-error" id="category-error">{{ errors.category }}</div>{% endif %}
         </div>
         <div class="form-field">
-            <label for="amount">Стоимость, ₽</label>
-            <input id="amount" name="amount" type="number" inputmode="numeric" min="0" max="100000000" step="1" required value="{{ values.amount }}">
+            <label for="amount">Стоимость, ₽{% if amount_optional %} (необязательно){% endif %}</label>
+            <input id="amount" name="amount" type="number" inputmode="{{ 'decimal' if amount_fractional else 'numeric' }}" min="0" max="100000000" step="{{ '0.01' if amount_fractional else '1' }}"{% if not amount_optional %} required{% endif %} value="{{ values.amount }}">
             {% if errors.amount %}<div class="form-error" id="amount-error">{{ errors.amount }}</div>{% endif %}
         </div>
         <div class="form-field full">
             <label for="title">Название работы</label>
-            <input id="title" name="title" maxlength="{{ max_title }}" required placeholder="Например: замена масла и масляного фильтра" value="{{ values.title }}" hx-get="{{ works_url }}" hx-trigger="input changed delay:500ms" hx-target="#record-works" hx-swap="outerHTML" hx-include="#record-works">
+            <input id="title" name="title" maxlength="{{ max_title }}" required placeholder="Например, замена масла" value="{{ values.title }}"{% if not document_draft %} hx-get="{{ works_url }}" hx-trigger="input changed delay:500ms" hx-target="#record-works" hx-swap="outerHTML" hx-include="#record-works"{% endif %}>
             {% if errors.title %}<div class="form-error" id="title-error">{{ errors.title }}</div>{% endif %}
         </div>
-        {% include "_record_works.html" %}
-        <div class="form-field full">
-            <label for="service">Где выполнено</label>
-            <input id="service" name="service" maxlength="{{ max_service }}" placeholder="Сервис, мастер или «сам»" value="{{ values.service }}">
-            {% if errors.service %}<div class="form-error" id="service-error">{{ errors.service }}</div>{% endif %}
+        <div class="form-field full" aria-live="polite">
+            {% include "_record_works.html" %}
         </div>
-        <div class="form-field full">
-            <label for="note">Примечание</label>
-            <textarea id="note" name="note" maxlength="{{ max_note }}" placeholder="Запчасти, артикулы, что заметил мастер">{{ values.note }}</textarea>
-            {% if errors.note %}<div class="form-error" id="note-error">{{ errors.note }}</div>{% endif %}
+        {% if values.work_items %}
+        <fieldset class="form-field full order-items" data-limit="{{ max_work_items }}">
+            <legend>Выполненные работы</legend>
+            {% if errors.work_items %}<p class="form-error" role="alert">{{ errors.work_items }}</p>{% endif %}
+            {% for item in values.work_items %}
+            {% set index = loop.index %}
+            <div class="form-grid order-item">
+                <div class="form-field full">
+                    <label for="item-title-{{ index }}">Название работы {{ index }}</label>
+                    <input id="item-title-{{ index }}" name="item_titles" maxlength="{{ max_title }}" required value="{{ item.title }}">
+                </div>
+                <div class="form-field">
+                    <label for="item-category-{{ index }}">Категория работы {{ index }}</label>
+                    <select id="item-category-{{ index }}" name="item_categories" required>
+                        <option value="">Выберите категорию</option>
+                        {% for code, title in work_types.items() %}
+                        <option value="{{ code }}"{% if code == item.category %} selected{% endif %}>{{ title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="item-price-{{ index }}">Стоимость работы {{ index }}, ₽</label>
+                    <input id="item-price-{{ index }}" name="item_prices" type="number" inputmode="decimal" min="0" max="100000000" step="0.01" value="{{ item.price }}">
+                </div>
+                {% if document_draft %}<button type="button" class="text-btn" data-remove hidden>Удалить работу</button>{% endif %}
+            </div>
+            {% endfor %}
+            {% if document_draft %}<button type="button" class="secondary" data-add hidden>Добавить работу</button>{% endif %}
+        </fieldset>
+        {% macro supply_row(item) %}
+        <div class="order-item supply-row">
+            <label>Тип
+                <select name="material_kinds">
+                    {% for code, label in material_kinds.items() %}
+                    <option value="{{ code }}"{% if item.kind == code %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="supply-title">Наименование
+                <input name="material_titles" value="{{ item.title }}" maxlength="{{ max_title }}" required>
+            </label>
+            <label>Артикул
+                <input name="material_skus" value="{{ item.sku }}" maxlength="64">
+            </label>
+            <label>Количество
+                <input name="material_quantities" type="number" step="0.001" min="0.001" max="999999.999" value="{{ item.quantity }}">
+            </label>
+            <label>Цена за единицу, ₽
+                <input name="material_units" type="number" step="0.01" min="0" max="100000000" value="{{ item.unit_price }}">
+            </label>
+            <label>Сумма строки, ₽
+                <input name="material_prices" type="number" step="0.01" min="0" max="100000000" value="{{ item.price }}">
+            </label>
+            <button type="button" class="text-btn" data-delete-supply>Удалить позицию</button>
         </div>
+        {% endmacro %}
+        <fieldset class="form-field full order-items" data-supplies data-limit="{{ max_work_items }}">
+            <legend>Запчасти и расходники</legend>
+            <input type="hidden" name="supplies_present" value="1">
+            <p class="subtext">При изменении количества или цены сумма строки пересчитается. Если на позицию есть скидка, поправьте сумму вручную. В расходы попадёт только итог визита.</p>
+            {% if errors.materials %}<p class="form-error" role="alert">{{ errors.materials }}</p>{% endif %}
+            {% for item in values.materials %}{{ supply_row(item) }}{% endfor %}
+            <template>{{ supply_row({"kind":"material"}) }}</template>
+            <button type="button" class="secondary" data-add-supply hidden>Добавить позицию</button>
+            <label class="order-discount">Скидка по заказу, ₽
+                <input name="discount" type="number" step="0.01" min="0" max="100000000" value="{{ values.discount }}">
+            </label>
+            <output class="order-breakdown" aria-live="polite"></output>
+        </fieldset>
+        {% if not document_draft %}<script src="{{ url_for('static', path='js/document-review.js') }}?v={{ static_version('js/document-review.js') }}" defer></script>{% endif %}
+        {% endif %}
+        <details class="form-field full record-extra"{% if document_draft or values.service or values.note or errors.service or errors.note %} open{% endif %}>
+            <summary>Сервис и примечание</summary>
+            <div class="form-field">
+                <label for="service">Где выполнено</label>
+                <input id="service" name="service" maxlength="{{ max_service }}" placeholder="Сервис, мастер или «сам»" value="{{ values.service }}">
+                {% if errors.service %}<div class="form-error" id="service-error">{{ errors.service }}</div>{% endif %}
+            </div>
+            <div class="form-field">
+                <label for="note">{{ "Выполненные работы и их стоимость" if (record and record.source == "work_order" and not values.work_items) else "Примечание" }}</label>
+                <textarea id="note" name="note" maxlength="{{ max_note }}" placeholder="Запчасти, артикулы, что заметил мастер">{{ values.note }}</textarea>
+                {% if errors.note %}<div class="form-error" id="note-error">{{ errors.note }}</div>{% endif %}
+            </div>
+        </details>
     </div>
+    {% if document_draft and (order_vin_mismatch or not order_vin or values.warnings) %}
+    <div class="draft-check">
+        <strong>Проверьте запись для {{ car.make }} {{ car.model }}</strong>
+        {% for warning in values.warnings %}<p>При распознавании · {{ warning }}</p>{% endfor %}
+        {% if order_vin_mismatch %}
+        <p><a href="#vin-conflict">VIN различаются</a>. В документе …{{ order_vin[-6:] }}, у машины …{{ car.vin[-6:] }}.</p>
+        <label><input type="checkbox" required id="confirm-car">Подтверждаю запись в журнал этой машины</label>
+        {% elif not order_vin %}
+        <p>VIN не распознан. Убедитесь, что документ относится к этой машине.</p>
+        {% endif %}
+        <a href="/cars/{{ car.id }}/records/order">Выбрать другой файл</a>
+    </div>
+    {% endif %}
     <div class="heading-actions">
         <button class="primary" type="submit">{{ icon("check") }}Сохранить запись</button>
-        <a class="secondary" href="/history">Отмена</a>
+        <a class="secondary" href="{{ cancel_url }}">Отмена</a>
     </div>
 </form>
