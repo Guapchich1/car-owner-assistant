@@ -322,19 +322,35 @@ def maintenance(
 
 @router.get("/expenses", response_class=HTMLResponse)
 def expenses(
-    request: Request, session: DbSession, user: CurrentUser, today: Today
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+    today: Today,
+    month: str = "",
 ) -> HTMLResponse:
-    """Расходы по категориям работ."""
+    """Расходы за выбранный месяц или за всё время, с записями для сверки."""
     context = page_context("expenses", session, user, today)
+    records = context["records"]
+    # Журнал уже отсортирован от новых записей к старым.
+    months = {r.date.strftime("%Y-%m"): r.date for r in records}
+    period = months.get(month)
+    entries = (
+        [r for r in records if r.date.strftime("%Y-%m") == month] if period else records
+    )
+    total = spent_total(entries)
     groups = [
-        {"title": WORK_TYPES[key], "amount": amount}
-        for key, amount in spent_by_category(context["records"]).items()
+        {
+            "key": key,
+            "title": WORK_TYPES[key],
+            "amount": amount,
+            "share": amount * 100 / total,
+        }
+        for key, amount in spent_by_category(entries).items()
     ]
     groups.sort(key=lambda g: g["amount"], reverse=True)
-    top = max((g["amount"] for g in groups), default=1)
-    for group in groups:
-        group["width"] = round(group["amount"] / top * 100)
-    context["groups"] = groups
+    context.update(
+        months=months, period=period, entries=entries, total=total, groups=groups
+    )
     return templates.TemplateResponse(request, "expenses.html", context)
 
 

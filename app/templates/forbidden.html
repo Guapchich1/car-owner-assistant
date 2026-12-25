@@ -1,6 +1,16 @@
 {% extends "auth_base.html" %}
+{% block illustration %}{% endblock %}
 {% block title %}Запрос не выполнен · АвтоГид AI{% endblock %}
 {% block content %}
 <h1>Запрос не выполнен</h1>
-<p class="auth-switch">Обновите страницу и повторите.</p>
+{% if request.url.path == "/login" %}
+<p class="auth-switch">Форма входа устарела. Введите логин и пароль заново.</p>
+<a class="primary" href="/login">Открыть форму входа</a>
+{% elif request.url.path == "/register" %}
+<p class="auth-switch">Форма регистрации устарела.</p>
+<a class="primary" href="/register">Открыть регистрацию</a>
+{% else %}
+<p class="auth-switch">Изменения не сохранены. Обновите страницу и повторите действие.</p>
+<a class="primary" href="/">На главную</a>
+{% endif %}
 {% endblock %}

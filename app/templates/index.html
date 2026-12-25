@@ -1,120 +1,176 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon %}
-{% from "_plan.html" import status_pill, due_short %}
+{% from "_plan.html" import due_short %}
+{% from "_icons.html" import car_drawing %}
+{% set gearbox = (gearboxes.get(car.gearbox) or "Не указана") if car else "" %}
+{% set months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"] %}
+{% set month_names = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"] %}
 
 {% block title %}Сервисная книжка — АвтоГид AI{% endblock %}
 
-{% block content %}
+{% block page %}
+<main class="book-home">
 {% if not car %}
-<div class="page-heading">
-    <div>
+    <section class="book-start">
         <h1>Сервисная книжка</h1>
-        <p>История, планы и забота о вашем автомобиле — в одном месте</p>
-    </div>
-</div>
-
-<section class="card empty">
-    <h2>Добавьте машину</h2>
-    <p>Выберите марку, модель, поколение и двигатель из справочника — по ним построим план ТО.</p>
-    <a class="primary" href="/cars/new">{{ icon("car") }}Добавить машину</a>
-</section>
+        <img class="empty-guide" src="{{ url_for('static', path='img/kolesych-180.png') }}" alt="Колёсыч">
+        <p>Добавьте машину, чтобы вести журнал работ и узнавать сроки ТО.</p>
+        <a class="primary" href="/cars/new">Выбрать способ добавления</a>
+    </section>
 {% else %}
-<div class="page-heading">
-    <div>
-        <h1>Сервисная книжка</h1>
-        <p>История, планы и забота о вашем автомобиле — в одном месте</p>
-    </div>
-    <div class="heading-actions">
-        <a class="secondary" href="/history">{{ icon("history") }}Вся история</a>
-        <a class="primary" href="/cars/{{ car.id }}/records/new">{{ icon("wrench") }}Добавить работу</a>
-    </div>
-</div>
-
-{% if saved %}
-<div class="callout" role="status">{{ icon("check") }}Изменения сохранены.</div>
-{% endif %}
-
-{% if mileage_prompt %}
-{% include "_mileage_prompt.html" %}
-{% endif %}
-
-{% include "_stats.html" %}
-
-<div class="home-grid">
-    <section class="card">
-        <div class="card-heading">
-            <h2>История обслуживания</h2>
-            <a class="text-btn" href="/history">Все записи {{ icon("right") }}</a>
+    <div class="book-head">
+        <div class="book-vehicle">
+            <div>
+                <h1>{{ car_name }}</h1>
+                <p>{{ car.year }} г.{% if car.engine %} · {{ car.engine }}{% endif %}{% if car.gearbox %} · {{ gearbox }}{% endif %}</p>
+            </div>
+            {{ car_drawing(car) }}
         </div>
-        <div class="timeline">
-            {% for r in timeline %}
-            <div class="event">
-                <span class="event-dot">{{ icon("check") }}</span>
-                <h3>{{ r.mileage | km }}<time>{{ r.date | ru_date }}</time></h3>
-                <p>{{ r.title }}</p>
-                <div class="tiny-price">{% if r.amount is not none %}{{ r.amount | money }} · {% endif %}{{ r.service or "Сервис не указан" }}</div>
-            </div>
+        <div class="odometer">
+            {% if mileage_estimate is not none and reading and mileage_estimate != reading.mileage %}
+            <span>Примерно</span>
+            <strong>≈ {{ mileage_estimate | km }}</strong>
+            <small>{{ reading.mileage | km }} на {{ reading.date | ru_date }}</small>
             {% else %}
-            <p class="subtext">Записей пока нет. <a href="/cars/{{ car.id }}/records/new">Добавить запись</a></p>
-            {% endfor %}
-            <div class="event now">
-                <span class="event-dot">{{ icon("check") }}</span>
-                <h3>{{ car.mileage | km }}<time>Сейчас</time></h3>
-                <p>Текущее состояние автомобиля</p>
-            </div>
-            <div class="event future">
-                <span class="event-dot">{{ icon("wrench") }}</span>
-                <h3>Следующее ТО</h3>
-                {% if next_work %}
-                <p>{{ next_work.title }} — {{ due_short(next_work) }}. <a href="/maintenance">План ТО</a></p>
-                {% else %}
-                <p>Нет данных: отметьте работы в журнале. <a href="/maintenance">План ТО</a></p>
-                {% endif %}
-            </div>
+            <span>Пробег</span>
+            <strong>{{ car.mileage | km }}</strong>
+            {% endif %}
+        </div>
+        <details class="book-profile">
+            <summary>Профиль машины</summary>
+            {{ self.car_info() }}
+        </details>
+    </div>
+
+    {% if saved %}
+    <div class="callout" role="status">Изменения сохранены.</div>
+    {% endif %}
+    {% if mileage_prompt %}
+    {% include "_mileage_prompt.html" %}
+    {% endif %}
+
+    {% set work = next_work %}
+    <section class="service-banner" data-status="{{ work.status if work else 'no_data' }}">
+        <div>
+            <h2>Ближайшее ТО{% if work and work.status != 'ok' %} · <span>{{ plan_statuses[work.status] }}</span>{% endif %}</h2>
+            {% if work %}
+            <strong>{{ work.title }}</strong>
+            <p>
+                {%- if work.due_km is not none %}На {{ work.due_km | km }}{% endif -%}
+                {%- if work.due_date_time %}{{ " или до " if work.due_km is not none else "До " }}{{ work.due_date_time | ru_date }}{% endif -%}
+                {%- if work.date_by_km and work.km_left > 0 and work.status != "overdue" and work.date_by_km == work.due_date %}
+                <span>По пробегу ≈ {{ work.date_by_km.day }} {{ months[work.date_by_km.month - 1] }} {{ work.date_by_km.year }}</span>
+                {% endif -%}
+            </p>
+            {% else %}
+            <p>Нет данных о выполненных работах. Отметьте их в журнале, чтобы увидеть сроки.</p>
+            {% endif %}
+        </div>
+        {% if work and work.km_left is not none and (work.status != "overdue" or work.km_left <= 0) %}
+        <div class="book-interval">
+            <b>{% if work.km_left > 0 %}Через {{ work.km_left | km }}{% elif work.km_left == 0 %}Срок по пробегу наступил{% else %}Перепробег {{ (-work.km_left) | km }}{% endif %}</b>
+            {% if work.interval_km %}
+            <progress aria-label="Пройдено с последнего обслуживания, км" max="{{ work.interval_km }}" value="{{ [0, [work.interval_km, work.interval_km - work.km_left] | min] | max }}"></progress>
+            {% endif %}
+        </div>
+        {% endif %}
+        <div class="service-links">
+            <a class="book-link" href="/maintenance">План ТО {{ icon("right") }}</a>
+            <a class="book-link" href="#kolesych">Спросить Колёсыча</a>
         </div>
     </section>
 
-    <div class="right-stack">
-        <section class="service-banner">
-            <img src="{{ url_for('static', path='img/car.png') }}" alt="">
-            <div class="banner-label">
-                <span class="banner-icon">{{ icon("wrench") }}</span>
-                <div>
-                    <small>Ближайшее ТО</small>
-                    {% if next_work %}
-                    <strong>{{ next_work.title }} — {{ due_short(next_work) }}</strong>
-                    {% else %}
-                    <strong>Нет данных — отметьте работы в журнале</strong>
-                    {% endif %}
-                </div>
+    <a class="primary book-add" href="/cars/{{ car.id }}/records/new"><span aria-hidden="true">+</span> Добавить запись</a>
+    <div class="book-columns">
+        <section>
+            <div class="book-heading">
+                <h2>Последние работы</h2>
+                {% if records %}
+                <a class="book-link" href="/history" aria-label="Все записи ({{ records | length }})">
+                    <span>Все<span class="book-label"> записи</span> ({{ records | length }})</span>{{ icon("right") }}
+                </a>
+                {% endif %}
             </div>
-        </section>
-        <div class="mini-grid">
-            <section class="card mini-card">
-                <h3>Расходы за всё время</h3>
-                <div class="expense-amount">{{ spent_total | money }}</div>
-                <div class="subtext">Работы и запчасти в журнале</div>
-                <div class="chart" role="img" aria-label="Сравнение стоимости последних работ">
-                    {% for height in chart %}<i style="--h:{{ height }}%"></i>{% endfor %}
-                </div>
-                <a class="aside-link" href="/expenses">Разобрать расходы {{ icon("right") }}</a>
-            </section>
-            <section class="card mini-card">
-                <h3>Ближайшие работы</h3>
-                {% for work in upcoming_works %}
-                <div class="health"><span>{{ work.title }}<br><small class="subtext">{{ due_short(work) }}</small></span>{{ status_pill(work) }}</div>
+            <ol class="timeline">
+                {% for r in timeline | reverse %}
+                <li>
+                    <a href="/records/{{ r.id }}/edit" title="Изменить запись" aria-label="Изменить запись «{{ r.title }}», {{ r.date | ru_date }}, {{ r.mileage | km }}{% if r.amount is not none %}, {{ r.amount | money }}{% endif %}">
+                        <time datetime="{{ r.date.isoformat() }}">{{ r.date.day }} {{ months[r.date.month - 1] }} <span>{{ r.date.year }}</span></time>
+                        <span class="book-job">{{ r.title }}</span>
+                        <span class="book-meta">{{ r.mileage | km }}{% if r.service %}<span class="book-garage">{{ r.service }}</span>{% endif %}</span>
+                        {% if r.amount is not none %}<b>{{ r.amount | money }}</b>{% else %}<span class="book-price">Цена не указана</span>{% endif %}
+                    </a>
+                </li>
                 {% else %}
-                <p class="subtext">Нет данных: отметьте в журнале, какие работы сделаны.</p>
+                <li class="book-empty">
+                    <strong>Записей пока нет</strong>
+                    <p>Внесите последнюю работу вручную или загрузите заказ-наряд из сервиса.</p>
+                    <a href="/cars/{{ car.id }}/records/order">Загрузить заказ-наряд</a>
+                </li>
                 {% endfor %}
-                <a class="aside-link" href="/maintenance">Весь план ТО {{ icon("right") }}</a>
-            </section>
-        </div>
-    </div>
-</div>
+            </ol>
+        </section>
 
-<div class="lower-grid single">
-    {% include "_assistant_card.html" %}
-</div>
+        <aside>
+            <section class="book-costs">
+                <div class="book-heading">
+                    <h2>Расходы</h2>
+                    <a class="book-link" href="/expenses">Подробнее {{ icon("right") }}</a>
+                </div>
+                {% if records | rejectattr('amount', 'none') | first is defined %}
+                <dl>
+                    <div><dt>{{ month_names[today.month - 1] }} {{ today.year }}</dt><dd>{{ spent_month | money }}</dd></div>
+                    <div><dt>За всё время</dt><dd>{{ spent_total | money }}</dd></div>
+                </dl>
+                {% elif records %}
+                <p class="unpriced">Стоимость работ не указана.</p>
+                {% else %}
+                <p class="unpriced">Здесь появятся суммы из журнала.</p>
+                {% endif %}
+                {% if chart | length > 1 %}
+                <details>
+                    <summary>Сравнить стоимость работ</summary>
+                    {% set priced = records | rejectattr('amount', 'none') | list %}
+                    {% for height in chart | reverse %}
+                    {% set record = priced[loop.index0] %}
+                    <div class="book-compare">
+                        <span>{{ record.date | ru_date }} · {{ record.title }}</span>
+                        <b>{{ record.amount | money }}</b>
+                        <i style="width: {{ height if record.amount else 0 }}%" aria-hidden="true"></i>
+                    </div>
+                    {% endfor %}
+                </details>
+                {% endif %}
+            </section>
+
+            {% set following = upcoming_works[1:] %}
+            {% if work and oil and oil not in upcoming_works %}
+            {% set following = following + [oil] %}
+            {% endif %}
+            {% if following %}
+            <section class="book-queue">
+                <div class="book-heading"><h2>Дальше по плану</h2></div>
+                {% for item in following %}
+                <p>{{ item.title }}
+                    <span>
+                        {% if item.status == "no_data" %}
+                        Отметьте замену в журнале
+                        {% elif item.status == "overdue" and item.due_date_time and item.due_date_time < today %}
+                        Просрочено · срок был {{ item.due_date_time | ru_date }}
+                        {% else %}
+                        {{ due_short(item) | capitalize }}
+                        {% endif %}
+                    </span>
+                </p>
+                {% endfor %}
+            </section>
+            {% endif %}
+        </aside>
+    </div>
+
+    <details class="book-help"{% if dialog or chat_error or service_query %} open{% endif %}>
+        <summary><img src="{{ url_for('static', path='img/kolesych-180.png') }}" alt="">Спросить Колёсыча</summary>
+        {% include "_assistant_card.html" %}
+    </details>
 
 {% if car_warnings %}
 <div class="bottom-alerts">
@@ -128,4 +184,5 @@
 </div>
 {% endif %}
 {% endif %}
+</main>
 {% endblock %}

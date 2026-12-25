@@ -132,6 +132,17 @@ def render_record_form(
     context = page_context("history", session, user)
     car = record.car if record else context["car"]
     cancel_url = "/history"
+    if record and request.query_params.get("origin") == "expenses":
+        month = request.query_params.get("month", "")
+        query = "origin=expenses"
+        cancel_url = "/expenses"
+        if re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month):
+            query += f"&month={month}"
+            cancel_url += f"?month={month}"
+        cancel_url += f"#entry-{record.id}"
+        form_action += f"?{query}"
+        if order_suggestions_url:
+            order_suggestions_url += f"&{query}"
     context.update(
         cancel_url=cancel_url,
         values=values,

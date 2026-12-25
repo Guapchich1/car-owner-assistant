@@ -690,6 +690,7 @@ def test_vin_mode_hides_fields_until_decoded(client):
 
     assert '<div class="car-details" id="car-details" hidden>' in html
     assert 'name="vin"' in html and "required autofocus" in html
+    assert 'aria-describedby="vin-status"' in html
     assert 'href="/cars/new?by=manual"' in html
 
 

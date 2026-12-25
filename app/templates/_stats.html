@@ -1,34 +1,36 @@
-{# Четыре плитки сводки: главная и расходы. Всё — из базы. #}
-{% from "_icons.html" import icon %}
+{# Суммы берём из тех же записей, которые видны в выписке. #}
 <div class="stats">
-    <div class="stat">
-        <div class="stat-top">Текущий пробег{{ icon("mileage") }}</div>
-        {% if car and mileage_estimate is not none and reading and mileage_estimate != reading.mileage %}
-        <strong>≈ {{ mileage_estimate | km }}</strong>
-        <small>Примерно; последнее показание {{ reading.mileage | km }} на {{ reading.date | ru_date }}</small>
-        {% else %}
-        <strong>{{ car.mileage | km if car else "—" }}</strong>
-        <small>Обновите после поездки</small>
-        {% endif %}
+    <p>{{ month_label(period) if period else "За всё время" }}</p>
+    {% set missing = entries | selectattr('amount', 'none') | list | length %}
+    {% if entries and missing == entries | length %}
+    <h2>Стоимость работ не указана</h2>
+    {% else %}
+    <strong>{{ total | money }}</strong>
+    {% endif %}
+    {% if entries %}
+    <a class="entries-link" href="#entries">К записям ({{ entries | length }})</a>
+    {% if missing %}<small>Учтено {{ entries | length - missing }} из {{ entries | length }}. Без цены — {{ missing }}.</small>{% endif %}
+    {% endif %}
+    {% if groups %}
+    <div class="expense-strip" aria-hidden="true">
+        {% for group in groups %}
+        <i data-category="{{ group.key }}" style="width: {{ group.share }}%"></i>
+        {% endfor %}
     </div>
-    <div class="stat">
-        <div class="stat-top">До замены масла{{ icon("wrench") }}</div>
-        {% if oil and oil.km_left is not none %}
-        <strong>{{ oil.km_left | km if oil.km_left >= 0 else "Просрочено" }}</strong>
-        <small>{{ "По плану ТО" if oil.km_left >= 0 else "На " ~ ((-oil.km_left) | km) ~ " по плану ТО" }}</small>
-        {% else %}
-        <strong>—</strong>
-        <small>Нет данных: отметьте замену масла в журнале</small>
-        {% endif %}
+    {% for group in groups %}
+    <div class="expense-bar" data-category="{{ group.key }}">
+        <span>{{ group.title }}</span>
+        <small>{{ '<1' if group.share < 1 else group.share | round | int }}%</small>
+        <b>{{ group.amount | money }}</b>
     </div>
-    <div class="stat">
-        <div class="stat-top">Расходы за месяц{{ icon("chart") }}</div>
-        <strong>{{ spent_month | money }}</strong>
-        <small>По записям в журнале</small>
-    </div>
-    <div class="stat">
-        <div class="stat-top">Работ в истории{{ icon("history") }}</div>
-        <strong>{{ records | length }}</strong>
-        <small>Сервисы, детали и затраты</small>
-    </div>
+    {% endfor %}
+    {% elif not entries %}
+    <p>Добавьте первую работу с расходом.</p>
+    {% endif %}
+    {% if period and records | rejectattr('amount', 'none') | first is defined %}
+    <p>За всё время: {{ spent_total | money }}</p>
+    {% elif not period and records and missing < entries | length %}
+    <p>{{ month_label(today) }} · {{ spent_month | money }}</p>
+    {% endif %}
+    <small>Топливо и страховка в эту сумму не включены.</small>
 </div>

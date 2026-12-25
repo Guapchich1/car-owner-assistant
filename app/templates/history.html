@@ -6,13 +6,12 @@
 {% block content %}
 <div class="page-heading">
     <div>
-        <h1>История обслуживания</h1>
-        <p>Все работы, запчасти и расходы — без потерянных заметок</p>
+        <h1>{{ "История" if car else "История обслуживания" }}</h1>
     </div>
     {% if car %}
     <div class="heading-actions">
         <a class="secondary" href="/cars/{{ car.id }}/records/order">Загрузить заказ-наряд</a>
-        <a class="primary" href="/cars/{{ car.id }}/records/new">{{ icon("wrench") }}Добавить запись</a>
+        <a class="primary" href="/cars/{{ car.id }}/records/new"><span aria-hidden="true">+</span> Добавить запись</a>
     </div>
     {% endif %}
 </div>
@@ -35,47 +34,56 @@
 {% endif %}
 
 {% if not car %}
-<section class="card empty">
+<section class="empty">
+    <img src="{{ url_for('static', path='img/kolesych-180.png') }}" alt="">
     <h2>Добавьте машину</h2>
     <p>Журнал работ ведётся для машины — сначала добавьте её.</p>
     <a class="primary" href="/cars/new">{{ icon("car") }}Добавить машину</a>
 </section>
 {% elif not records %}
-<section class="card empty">
+<section class="empty">
     <h2>В журнале пока нет записей</h2>
-    <p>Запишите выполненную работу: дату, пробег и стоимость.</p>
-    <a class="primary" href="/cars/{{ car.id }}/records/new">{{ icon("wrench") }}Добавить запись</a>
+    <p>Запишите дату, пробег и стоимость работы или загрузите заказ-наряд.</p>
 </section>
 {% else %}
-<form class="tools" action="/history" method="get">
-    <input name="q" type="search" placeholder="Найти работу или сервис" value="{{ q }}" aria-label="Поиск в истории">
-    <select name="type" aria-label="Категория">
-        <option value="all">Все категории</option>
-        {% for value, title in work_types.items() %}
-        <option value="{{ value }}"{% if selected_type == value %} selected{% endif %}>{{ title }}</option>
-        {% endfor %}
-    </select>
-    <select name="year" aria-label="Год">
-        <option value="all">Все годы</option>
-        {% for y in years %}
-        <option{% if selected_year == y %} selected{% endif %}>{{ y }}</option>
-        {% endfor %}
-    </select>
-    <button class="secondary" type="submit">Показать</button>
+{% set active_count = (selected_type != "all") | int + (selected_year != "all") | int %}
+<form class="tools history-tools" action="/history" method="get">
+    <div class="search-line">
+        <input name="q" type="search" enterkeyhint="search" placeholder="Работа или сервис" value="{{ q }}" aria-label="Найти работу или сервис">
+        <button type="button" class="secondary filter-toggle" aria-controls="filters" aria-expanded="false"
+                onclick="this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') !== 'true')">Фильтры{% if active_count %} ({{ active_count }}){% endif %}</button>
+    </div>
+    <div class="history-filters" id="filters">
+        <select name="type" aria-label="Категория">
+            <option value="all">Все категории</option>
+            {% for value, title in work_types.items() %}
+            <option value="{{ value }}"{% if selected_type == value %} selected{% endif %}>{{ title }}</option>
+            {% endfor %}
+        </select>
+        <select name="year" aria-label="Год">
+            <option value="all">Все годы</option>
+            {% for y in years %}
+            <option{% if selected_year == y %} selected{% endif %}>{{ y }}</option>
+            {% endfor %}
+        </select>
+        <button class="secondary" type="submit">Показать</button>
+        {% if active_count or q %}<a class="text-btn" href="/history">Сбросить</a>{% endif %}
+    </div>
+    {% if found and (active_count or q) %}<a class="filter-reset" href="/history">Сбросить поиск и фильтры</a>{% endif %}
 </form>
 
 <div class="table-wrap">
     {% if found %}
-    <table class="table">
+    <table class="table" aria-label="Записи обслуживания">
         <thead>
-            <tr><th>Дата / пробег</th><th>Работа</th><th>Сервис</th><th>Стоимость</th><th></th></tr>
+            <tr><th>Дата / пробег</th><th>Работа</th><th>Сервис</th><th>Стоимость</th><th><span class="sr-only">Действия</span></th></tr>
         </thead>
         <tbody>
             {% for r in found %}
             <tr>
                 <td>{{ r.date | ru_date }}<br><small>{{ r.mileage | km }}</small></td>
                 <td>
-                    <strong>{{ r.title }}</strong><small>{{ work_types[r.category] }} · {{ record_sources[r.source] }}</small>
+                    <strong>{{ r.title }}</strong><small{% if r.source == "manual" %} class="manual-category"{% endif %}>{{ work_types[r.category] }}{% if r.source != "manual" %} · {{ record_sources[r.source] }}{% endif %}</small>
                     {% if r.source == "work_order" and (r.work_items or r.note) %}
                     <details class="record-work-details">
                         <summary>Список работ{% if r.work_items and r.work_items|selectattr('kind','defined')|list %} и материалов{% endif %}</summary>
@@ -109,14 +117,14 @@
                     {% endif %}
                 </td>
                 <td>{{ r.service or "—" }}</td>
-                <td>{{ r.amount | money if r.amount is not none else "—" }}</td>
-                <td><a class="text-btn" href="/records/{{ r.id }}/edit">Изменить</a></td>
+                <td>{{ r.amount | money if r.amount is not none else "Цена не указана" }}</td>
+                <td><a class="text-btn" href="/records/{{ r.id }}/edit" aria-label="Изменить запись «{{ r.title }}»">Изменить</a></td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
     {% else %}
-    <div class="empty">Ничего не найдено. Измените поиск или фильтры.</div>
+    <div class="empty">Ничего не найдено. <a href="/history">Показать все записи</a></div>
     {% endif %}
 </div>
 <div class="export-row">

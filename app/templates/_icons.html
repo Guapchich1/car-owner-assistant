@@ -23,3 +23,30 @@
 {% macro icon(name) -%}
 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon_paths[name] }}"/></svg>
 {%- endmacro %}
+
+{# Для Granta сохраняем исходный рисунок первого поколения. #}
+{% macro car_drawing(car) %}
+{% set make = car.make | trim | lower %}
+{% set model = car.model | trim | lower %}
+{% if make in ('lada', 'лада') and model in ('granta', 'гранта') and (car.generation or '').split(' ') | first == 'I' %}
+<svg class="car-drawing" viewBox="0 0 348 121" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <g opacity=".36" stroke-width=".8">
+        <path d="M1 106h346M11 92h326M73 9v107M274 9v107" stroke-dasharray="4 4"/>
+        <path d="M7 111h334M73 8h201M69 12l8-8m193 8 8-8M6 80V22h90M2 84l8-8M2 26l8-8"/>
+    </g>
+    <path d="M15 88l-2-9 4-6 2-11 9-7q13-6 59-12l40-22q15-7 55-7 34 0 51 7l45 21 46 3 3 4-1 18 5 5-2 12-29 5a26 26 0 0 0-52 2H99a26 26 0 0 0-52-1Z" stroke-width="2.2"/>
+    <path d="M100 44l33-20q12-6 42-5l-4 23ZM179 19q34 0 47 5l27 15-75 3Z" fill="#e1ede5" stroke-width="1.7"/>
+    <path d="M104 45l-4 9 5 31h128l8-14 16-24-3-7M172 43l-1 42M225 24l9 15M28 56l70-7 212-5M91 59l183-7M106 80l130-6M13 79l25-3-5 9H15M298 79l31-5m-9-6h6M23 63l29-7-11 9-22 3m306-18-22 1 7 11 16 1M105 88h142"/>
+    <path d="M107 48l-4-7 11-2 4 5-10 4M151 51h11m55-2h10" stroke-width="2.8"/>
+    {% for x in [73, 274] %}
+    <g transform="translate({{ x }} 86)">
+        <circle r="20" stroke-width="4"/><circle r="14"/><circle r="4"/>
+        {% for angle in range(0, 360, 60) %}<path transform="rotate({{ angle }})" d="M-1-4l-3-9m5 9 3-9"/>{% endfor %}
+    </g>
+    {% endfor %}
+</svg>
+{% else %}
+{% from "_car_drawings.html" import side_view %}
+{{ side_view('lada' if make == 'лада' else make, model) }}
+{% endif %}
+{% endmacro %}

@@ -40,14 +40,20 @@ def test_form_has_blocks_and_intro(client, url):
     """Перед вопросами — назначение, объём и возможность изменить ответы позже."""
     html = client.get(f"{url}/edit").text
 
+    quiz = html.split('<div class="survey-quiz">', 1)[1]
+    assert quiz.index("<h1>") < quiz.index('class="car-form survey-form"')
+    assert html.index('name="mileage_amount"') < html.index('name="purposes"')
+    assert html.count('class="card quiz-step"') == 14
+    assert "data-back" in html and "data-next" in html and "<progress" in html
+    assert "/static/js/survey.js" in html
     for text_part in (
         "Поездки",
         "Условия эксплуатации",
         "Обслуживание",
         "Предпочтения",
-        "Не больше 15 вопросов, у большинства есть варианты ответа",
+        "Сколько километров вы обычно проезжаете?",
         "можно пропустить",
-        "изменить позже",
+        "дополните их позже",
         "Что беспокоит в машине",
     ):
         assert text_part in html
@@ -537,7 +543,7 @@ def test_skip_leads_home_and_saves_nothing(client, session, url):
     """«Пропустить» — просто ссылка на главную: строка не создаётся."""
     html = client.get(f"{url}/edit").text
 
-    assert '<a class="secondary" href="/">Пропустить</a>' in html
+    assert '<a class="secondary" href="/">Пропустить анкету</a>' in html
     assert surveys_in(session) == []
 
 
@@ -546,7 +552,7 @@ def test_skip_hidden_after_save(client, url):
 
     html = client.get(f"{url}/edit").text
     assert "Пропустить" not in html
-    assert f'<a class="secondary" href="{url}">Отмена</a>' in html
+    assert f'<a class="text-btn" href="{url}">Отмена</a>' in html
 
 
 def test_card_link_depends_on_survey(client, url):
@@ -808,3 +814,10 @@ def test_clear_deletes_only_survey(client, session, car, url):
 def test_clear_twice_is_not_an_error(client, url):
     assert client.post(f"{url}/clear").status_code == 204
     assert client.post(f"{url}/clear").status_code == 204
+
+
+def test_error_stays_on_its_question_card(client, url):
+    html = client.post(f"{url}/edit", data={"last_service_mileage": "999999"}).text
+    cards = html.split('<section class="card quiz-step"')[1:]
+    invalid = [card for card in cards if 'class="form-error"' in card]
+    assert len(invalid) == 1 and 'name="last_service_mileage"' in invalid[0]

@@ -11,20 +11,17 @@
         {% if not values.gearbox %}<a class="book-link" href="#gearbox">Укажите коробку передач</a>{% endif %}
         <script src="{{ url_for('static', path='js/document-review.js') }}?v={{ static_version('js/document-review.js') }}" defer></script>
         {% elif vin_mode %}
-        <p>Введите VIN и нажмите «Заполнить по VIN», затем проверьте подставленные данные</p>
+        <p>По VIN найдём характеристики машины. Проверьте их перед сохранением.</p>
         {% else %}
-        <p>Выберите машину из справочника по шагам: марка, модель, поколение и двигатель</p>
+        <p>Выберите модель из справочника и укажите пробег.</p>
         {% endif %}
     </div>
     <div class="heading-actions">
-        <a class="secondary" href="/cars/new">Другой способ</a>
+        <a class="book-link" href="/cars/new">Другой способ</a>
     </div>
 </div>
 
 <section class="card">
-    {% if report_review and report_review.photo_count %}
-    <div class="callout" role="status">Фото из PDF — {{ report_review.photo_count }}. После сохранения машины можно выбрать снимок для карточки.</div>
-    {% endif %}
     {% include "_car_form.html" %}
 </section>
 {% endblock %}

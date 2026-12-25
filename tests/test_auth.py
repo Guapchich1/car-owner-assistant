@@ -664,7 +664,7 @@ def test_old_car_is_not_shown(client, session):
     html = client.get("/").text
 
     assert "Lada Niva" not in html
-    assert "Машина не добавлена" in html
+    assert "Добавьте машину" in html and 'href="/cars/new"' in html
 
 
 def test_new_car_gets_owner_and_second_is_not_created(client, session, user):
@@ -910,6 +910,7 @@ def test_login_token_from_other_browser_is_403(anon_client, user):
     )
 
     assert response.status_code == 403
+    assert 'href="/login">Открыть форму входа' in response.text
     assert SESSION_COOKIE not in anon_client.cookies
 
 

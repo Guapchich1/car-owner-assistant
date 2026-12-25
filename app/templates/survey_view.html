@@ -7,11 +7,9 @@
 <div class="page-heading">
     <div>
         <h1>Анкета об использовании</h1>
-        <p>{{ target_car.make }} {{ target_car.model }}</p>
     </div>
     <div class="heading-actions">
         <a class="primary" href="/cars/{{ target_car.id }}/survey/edit">{{ icon("edit") }}Изменить</a>
-        <button class="danger" type="button" hx-post="/cars/{{ target_car.id }}/survey/clear" hx-confirm="Удалить все ответы анкеты? Отменить это будет нельзя.">Очистить анкету</button>
     </div>
 </div>
 
@@ -31,5 +29,8 @@
         {% endfor %}
     </section>
     {% endfor %}
+</div>
+<div class="remove-action">
+    <button class="danger" type="button" hx-post="/cars/{{ target_car.id }}/survey/clear" hx-confirm="Удалить все ответы анкеты? Отменить это будет нельзя.">Очистить анкету</button>
 </div>
 {% endblock %}

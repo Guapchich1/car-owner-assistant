@@ -138,6 +138,8 @@ def test_inline_dialog(client, car, user, make_client, monkeypatch):
     headers = {"HX-Request": "true"}
     home = client.get("/").text
     assert 'href="/assistant"' not in home
+    banner = home.split('class="service-banner"')[1].split("</section>")[0]
+    assert 'href="#kolesych"' in banner
     assert home.index("Cloud.ru") < home.index('id="chat-question"')
     assert 'hx-post="/assistant"' in home and "/assistant?q=" not in home
     for q in ["Стук слева", "Только утром", "Минуту", "Да"]:

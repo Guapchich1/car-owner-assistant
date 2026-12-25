@@ -1,8 +1,9 @@
 {# Условный вопрос о дальних поездках. Показывается, только если они есть;
    при смене ответа HTMX запрашивает блок заново. #}
 {% if show_distance %}
+<section class="card quiz-step" data-topic="Поездки" tabindex="-1">
 <div class="form-field" data-question>
-    <label for="long_trip_distance">{{ distance_title }}</label>
+    <label for="long_trip_distance">{{ distance_title }}?</label>
     <select id="long_trip_distance" name="long_trip_distance">
         <option value="">Не выбрано</option>
         {% for code, title in distance_options.items() %}
@@ -11,4 +12,5 @@
     </select>
     {% if errors.long_trip_distance %}<div class="form-error">{{ errors.long_trip_distance }}</div>{% endif %}
 </div>
+</section>
 {% endif %}

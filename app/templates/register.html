@@ -6,17 +6,19 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="form-field">
         <label for="username">Логин</label>
-        <input id="username" name="username" type="text" autocomplete="username" required value="{{ username }}">
+        <input id="username" name="username" type="text" autocomplete="username" required value="{{ username }}" aria-describedby="login-hint{% if errors.username %} username-error{% endif %}"{% if errors.username %} aria-invalid="true" autofocus{% endif %}>
+        <small class="subtext" id="login-hint">3–30 символов. Латинские буквы, цифры и «_»</small>
         {% if errors.username %}<div class="form-error" id="username-error">{{ errors.username }}</div>{% endif %}
     </div>
     <div class="form-field">
         <label for="password">Пароль</label>
-        <input id="password" name="password" type="password" autocomplete="new-password" required>
+        <input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="password-hint{% if errors.password %} password-error{% endif %}"{% if errors.password %} aria-invalid="true"{% if not errors.username %} autofocus{% endif %}{% endif %}>
+        <small class="subtext" id="password-hint">От 8 до 128 символов</small>
         {% if errors.password %}<div class="form-error" id="password-error">{{ errors.password }}</div>{% endif %}
     </div>
     <div class="form-field">
         <label for="password_repeat">Повтор пароля</label>
-        <input id="password_repeat" name="password_repeat" type="password" autocomplete="new-password" required>
+        <input id="password_repeat" name="password_repeat" type="password" autocomplete="new-password" required{% if errors.password_repeat %} aria-describedby="password-repeat-error" aria-invalid="true"{% if not errors.username and not errors.password %} autofocus{% endif %}{% endif %}>
         {% if errors.password_repeat %}<div class="form-error" id="password-repeat-error">{{ errors.password_repeat }}</div>{% endif %}
     </div>
     <button class="primary" type="submit">Зарегистрироваться</button>

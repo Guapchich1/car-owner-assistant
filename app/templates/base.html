@@ -9,27 +9,23 @@
     <script src="{{ url_for('static', path='js/htmx.min.js') }}" defer></script>
 </head>
 {# HTMX: токен — в заголовке, а скрытое поле не отправляем, иначе hx-get с hx-include покажет его в адресе. #}
-<body hx-headers='{"X-CSRF-Token": "{{ request.state.csrf_token }}"}' hx-params="not csrf_token">
+<body class="book" hx-headers='{"X-CSRF-Token": "{{ request.state.csrf_token }}"}' hx-params="not csrf_token">
     {% from "_icons.html" import icon %}
-    {% from "_plan.html" import status_pill, due_short %}
-    {# Пункты меню: ключ, адрес, иконка, подпись. #}
+    {% from "_plan.html" import due_short %}
+    {# Пункты меню: ключ, адрес, подпись. #}
     {% set nav_items = [
-        ("car", "/", "car", "Мой автомобиль"),
-        ("history", "/history", "history", "История"),
-        ("maintenance", "/maintenance", "calendar", "План ТО"),
-        ("expenses", "/expenses", "chart", "Расходы"),
+        ("car", "/", "Мой автомобиль"),
+        ("history", "/history", "История"),
+        ("maintenance", "/maintenance", "План ТО"),
+        ("expenses", "/expenses", "Расходы"),
     ] %}
     {# Машина пользователя — из базы; car пустой, если её ещё не добавили. #}
     {% set car_name = car.make ~ " " ~ car.model if car else "Машина не добавлена" %}
     <header class="topbar">
-        <a class="logo" href="/">{{ icon("car") }}АвтоГид AI</a>
+        <a class="logo" href="/">{% if car %}<img src="{{ url_for('static', path='img/kolesych-180.png') }}" alt="">{% endif %}АвтоГид AI</a>
         <nav class="topnav" aria-label="Основная навигация">
-            {% for key, href, icon_name, label in nav_items %}
-            {% if key == active_nav %}
-            <a class="active" href="{{ href }}" aria-current="page">{{ icon(icon_name) }}{{ label }}</a>
-            {% else %}
-            <a href="{{ href }}">{{ icon(icon_name) }}{{ label }}</a>
-            {% endif %}
+            {% for key, href, label in nav_items %}
+            <a{% if key == active_nav %} class="active"{% endif %} href="{{ href }}"{% if key == active_nav %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}
         </nav>
         <div class="topbar-user">
@@ -41,77 +37,59 @@
         </div>
     </header>
     <div class="shell">
-        <div class="breadcrumb">
-            <span>Главная / Мой автомобиль{% for key, href, icon_name, label in nav_items if key == active_nav and key != "car" %} / {{ label }}{% endfor %}</span>
-            <span>{{ car_name }} · Ваша сервисная книжка</span>
+        {% block page %}
+        {% if car %}
+        {% set gearbox = gearboxes.get(car.gearbox) or "Не указана" %}
+        <details class="vehicle-strip">
+            <summary><strong>{{ car_name }}</strong> <span>{{ car.mileage | km }}</span> <span>Профиль машины</span></summary>
+        {% block car_info scoped %}
+        <div class="car-info">
+            <div class="spec"><span>Поколение</span><b>{{ car.generation or "Не указано" }}</b></div>
+            <div class="spec"><span>Двигатель</span><b>{{ car.engine or "Не указан" }}</b></div>
+            <div class="spec"><span>Коробка</span><b>{{ gearbox }}</b></div>
+            <div class="spec"><span>Год выпуска</span><b>{{ car.year }}</b></div>
+            <div class="spec"><span>Пробег</span><b>{{ car.mileage | km }}</b></div>
+            <div class="spec">
+                {% if car.vin %}
+                <details class="vin-disclosure">
+                    <summary>
+                        <span>VIN</span>
+                        <span class="vin-show">Показать</span>
+                        <span class="vin-hide">Скрыть</span>
+                    </summary>
+                    <b class="vin-value">{{ car.vin }}</b>
+                </details>
+                {% else %}
+                <span>VIN</span><b>Не указан</b>
+                {% endif %}
+            </div>
+            <div class="spec"><span>Добавлена</span><b>{{ car.created_at | msk_datetime }} (МСК)</b></div>
+            <div class="heading-actions profile-actions">
+                <a class="primary wide" href="/cars/{{ car.id }}/edit">{{ icon("edit") }}Редактировать авто</a>
+                <a class="secondary wide" href="/cars/{{ car.id }}/survey">{{ icon("book") }}{{ "Анкета об использовании" if car.survey else "Заполнить анкету" }}</a>
+            </div>
         </div>
-        <div class="layout">
-            <aside class="sidebar">
-                <section class="car-card">
-                    {% if car %}
-                    {% set gearbox = gearboxes.get(car.gearbox) or "Не указана" %}
-                    <div class="car-visual{% if car.cover_photo_id %} with-photo{% endif %}">
-                        <h2>{{ car_name }}</h2>
-                        <p>{{ car.year }} · {{ car.engine or "Двигатель не указан" }} · {{ gearbox }}</p>
-                        {% if car.cover_photo_id %}
-                        <img class="car-photo" src="{{ url_for('show_car_photo', car_id=car.id, photo_id=car.cover_photo_id) }}" alt="{{ car_name }}">
-                        {% else %}
-                        <img src="{{ url_for('static', path='img/car.png') }}" alt="{{ car_name }}">
-                        {% endif %}
-                    </div>
-                    <div class="car-info">
-                        <span class="tag">Мой автомобиль</span>
-                        <div class="spec"><span>Поколение</span><b>{{ car.generation or "Не указано" }}</b></div>
-                        <div class="spec"><span>Двигатель</span><b>{{ car.engine or "Не указан" }}</b></div>
-                        <div class="spec"><span>Коробка</span><b>{{ gearbox }}</b></div>
-                        <div class="spec"><span>Год выпуска</span><b>{{ car.year }}</b></div>
-                        <div class="spec"><span>Пробег</span><b>{{ car.mileage | km }}</b></div>
-                        <div class="spec">
-                            {% if car.vin %}
-                            <details class="vin-disclosure">
-                                <summary>
-                                    <span>VIN</span>
-                                    <span class="vin-show">Показать</span>
-                                    <span class="vin-hide">Скрыть</span>
-                                </summary>
-                                <b class="vin-value">{{ car.vin }}</b>
-                            </details>
-                            {% else %}
-                            <span>VIN</span><b>Не указан</b>
-                            {% endif %}
-                        </div>
-                        <div class="spec"><span>Добавлена</span><b>{{ car.created_at | msk_datetime }} (МСК)</b></div>
-                        <a class="primary wide" href="/cars/{{ car.id }}/edit">{{ icon("edit") }}Редактировать авто</a>
-                        <a class="secondary wide" href="/cars/{{ car.id }}/survey">{{ icon("book") }}{{ "Анкета об использовании" if car.survey else "Заполнить анкету" }}</a>
-                    </div>
-                    {% else %}
-                    <div class="car-visual">
-                        <h2>{{ car_name }}</h2>
-                        <p>Выберите машину из справочника</p>
-                        <img src="{{ url_for('static', path='img/car.png') }}" alt="">
-                    </div>
-                    <div class="car-info">
-                        <a class="primary wide" href="/cars/new">{{ icon("car") }}Добавить машину</a>
-                    </div>
-                    {% endif %}
-                </section>
-                <section class="aside-card">
-                    <h3 class="aside-title">{{ icon("shield") }}На контроле</h3>
-                    {% if next_work %}
-                    <div class="health"><strong>{{ next_work.title }}</strong>{{ status_pill(next_work) }}</div>
-                    <p>{{ due_short(next_work) | capitalize }}.</p>
-                    {% elif car %}
-                    <p>Нет данных о выполненных работах. Отметьте их в журнале — план ТО покажет сроки.</p>
-                    {% else %}
-                    <p>Добавьте машину — план ТО построим по регламенту модели.</p>
-                    {% endif %}
-                    <a class="aside-link" href="/maintenance">Открыть план ТО {{ icon("right") }}</a>
-                </section>
-            </aside>
-            <main class="workspace">
-                {% block content %}{% endblock %}
-            </main>
-        </div>
+        {% endblock %}
+            {% if active_nav != "maintenance" %}
+            <section class="watch">
+                <strong>На контроле</strong>
+                {% if next_work %}
+                {{ next_work.title }} · {{ plan_statuses[next_work.status] }}
+                {% if next_work.status != "overdue" %} · {{ due_short(next_work) }}{% endif %}
+                {% else %}
+                Нет данных о выполненных работах.
+                {% endif %}
+                <a href="/maintenance">Открыть план ТО</a>
+            </section>
+            {% endif %}
+        </details>
+        {% elif active_nav != "car" %}
+        <p class="vehicle-strip">Машина не добавлена</p>
+        {% endif %}
+        <main class="workspace">
+            {% block content %}{% endblock %}
+        </main>
+        {% endblock %}
         <footer class="footer">
             <span>© 2026 АвтоГид AI · Машина, журнал работ и план ТО — по вашим данным. Регламент ориентировочный.</span>
         </footer>

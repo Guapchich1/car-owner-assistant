@@ -1,33 +1,60 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% macro month_label(day) -%}
+{{ ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"][day.month - 1] }} {{ day.year }}
+{%- endmacro %}
 
 {% block title %}Расходы — АвтоГид AI{% endblock %}
 
 {% block content %}
 <div class="page-heading">
-    <div>
-        <h1>Расходы на автомобиль</h1>
-        <p>Работы и запчасти на основании вашей истории</p>
-    </div>
+    <h1>{{ "Расходы" if car else "Расходы на автомобиль" }}</h1>
+    {% if car %}
+    <a class="primary" href="/cars/{{ car.id }}/records/new"><span aria-hidden="true">+</span> Добавить запись</a>
+    {% endif %}
 </div>
-
-{% include "_stats.html" %}
-
-<section class="card">
-    <div class="card-heading">
-        <h2>За всё время: {{ spent_total | money }}</h2>
-        <span class="subtext">Топливо и страховка в эту сумму не включены</span>
-    </div>
-    <div class="expense-list">
-        {% for g in groups %}
-        <div class="expense-bar">
-            <span>{{ g.title }}</span>
-            <div><i style="--w:{{ g.width }}%"></i></div>
-            <b>{{ g.amount | money }}</b>
-        </div>
-        {% else %}
-        <p class="subtext">Добавьте первую работу с расходом.</p>
-        {% endfor %}
-    </div>
+{% if not car %}
+<section class="empty">
+    <img src="{{ url_for('static', path='img/kolesych-180.png') }}" alt="">
+    <h2>Добавьте машину</h2>
+    <p>Здесь появятся суммы за обслуживание и запчасти из вашего журнала.</p>
+    <a class="primary" href="/cars/new">Добавить машину</a>
 </section>
+{% else %}
+<div class="ledger">
+    <section>
+        {% if months %}
+        <form class="tools" action="/expenses" method="get">
+            <select name="month" aria-label="Период расходов">
+                <option value="">За всё время</option>
+                {% for key, day in months.items() %}
+                <option value="{{ key }}"{% if day == period %} selected{% endif %}>{{ month_label(day) }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary">Показать</button>
+        </form>
+        {% endif %}
+        {% include "_stats.html" %}
+    </section>
+    <section id="entries">
+        <div class="book-heading">
+            <h2>Записи за период</h2>
+            <a class="book-link" href="/history">Журнал {{ icon("right") }}</a>
+        </div>
+        {% for entry in entries %}
+        <a class="ledger-entry" id="entry-{{ entry.id }}" href="/records/{{ entry.id }}/edit?origin=expenses{% if period %}&amp;month={{ period.strftime('%Y-%m') }}{% endif %}" title="Изменить запись">
+            <span>{{ entry.title }}</span>
+            {% if entry.amount is not none %}<b>{{ entry.amount | money }}</b>{% else %}<small>Цена не указана</small>{% endif %}
+            <small>{{ entry.date | ru_date }} · {{ work_types[entry.category] }}{% if entry.service %} · {{ entry.service }}{% endif %}</small>
+        </a>
+        {% else %}
+        <div class="empty">
+            <h2>Записей пока нет</h2>
+            <p>Внесите стоимость вручную или загрузите заказ-наряд.</p>
+            <a href="/cars/{{ car.id }}/records/order">Загрузить заказ-наряд</a>
+        </div>
+        {% endfor %}
+    </section>
+</div>
+{% endif %}
 {% endblock %}
