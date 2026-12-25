@@ -18,7 +18,6 @@
         ("history", "/history", "history", "История"),
         ("maintenance", "/maintenance", "calendar", "План ТО"),
         ("expenses", "/expenses", "chart", "Расходы"),
-        ("assistant", "/assistant", "chat", "Помощник"),
     ] %}
     {# Машина пользователя — из базы; car пустой, если её ещё не добавили. #}
     {% set car_name = car.make ~ " " ~ car.model if car else "Машина не добавлена" %}
@@ -108,19 +107,13 @@
                     {% endif %}
                     <a class="aside-link" href="/maintenance">Открыть план ТО {{ icon("right") }}</a>
                 </section>
-                <section class="aside-card">
-                    <h3 class="aside-title">{{ icon("chat") }}Вопрос об автомобиле</h3>
-                    <p>Помощник ответит со ссылками на источники: регламент, руководство, статьи.</p>
-                    <a class="aside-link" href="/assistant">Спросить помощника {{ icon("arrow") }}</a>
-                </section>
             </aside>
             <main class="workspace">
                 {% block content %}{% endblock %}
             </main>
         </div>
         <footer class="footer">
-            <span>© 2026 АвтоГид AI · Машина, журнал работ и план ТО — по вашим данным; регламент ориентировочный. ИИ-помощник пока не подключён.</span>
-            <span>Сделано для спокойных поездок</span>
+            <span>© 2026 АвтоГид AI · Машина, журнал работ и план ТО — по вашим данным. Регламент ориентировочный.</span>
         </footer>
     </div>
 </body>
